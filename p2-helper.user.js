@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         P2 Helper (beta)
 // @namespace    p2-helper
-// @version      1.22
+// @version      1.0
 // @description  Simple phone form for vendor pre-receipts in P2. Never confirms anything.
 // @match        https://foodforpeople.primarius.app/primarius/*
 // @grant        none
@@ -334,6 +334,7 @@ window.P2H_LAUNCHER = true;
   document.body.appendChild(root);
 
   // Logo: each site/phone adds its own. Saved on this device only (no logo is in the public code).
+  var P2H_VERSION = '1.0';
   var LOGO_KEY = 'p2h_logo';
   function getLogo() { try { return localStorage.getItem(LOGO_KEY) || ''; } catch (e) { return ''; } }
   function pickLogo() {
@@ -392,6 +393,7 @@ window.P2H_LAUNCHER = true;
     wrap.appendChild(el('button', { 'class': 'p2h-btn alt', disabled: 'disabled', text: 'Food boxes (coming later)' }));
     wrap.appendChild(el('button', { 'class': 'p2h-btn', text: 'Ask a question', onclick: screenLookup }));
     wrap.appendChild(el('button', { 'class': 'p2h-btn small alt', text: getLogo() ? 'Change logo' : 'Add your logo', onclick: pickLogo }));
+    wrap.appendChild(el('p', { 'class': 'p2h-note', text: 'Version ' + P2H_VERSION + ' (beta)' }));
   }
 
   // ---------- Orders: pick the program, then open the right P2 screen ----------
