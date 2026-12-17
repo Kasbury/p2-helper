@@ -389,7 +389,7 @@ window.P2H_LAUNCHER = true;
     wrap.appendChild(el('p', { 'class': 'p2h-note', text: 'This helper never confirms anything. You check and finish in P2.' }));
     wrap.appendChild(el('button', { 'class': 'p2h-btn', text: 'New pre-receipt', onclick: screenForm }));
     wrap.appendChild(el('button', { 'class': 'p2h-btn', text: 'Orders / Usages', onclick: screenOrders }));
-    wrap.appendChild(el('button', { 'class': 'p2h-btn', text: 'Store receiving', onclick: function () { screenProgram(STORES); } }));
+    wrap.appendChild(el('button', { 'class': 'p2h-btn', text: 'Store receiving', onclick: screenStoreChoice }));
     wrap.appendChild(el('button', { 'class': 'p2h-btn alt', disabled: 'disabled', text: 'Food boxes (coming later)' }));
     wrap.appendChild(el('button', { 'class': 'p2h-btn', text: 'Ask a question', onclick: screenLookup }));
     wrap.appendChild(el('button', { 'class': 'p2h-btn small alt', text: getLogo() ? 'Change logo' : 'Add your logo', onclick: pickLogo }));
@@ -402,13 +402,6 @@ window.P2H_LAUNCHER = true;
     { key: 'foodbox', name: 'Food boxes', sub: 'Food box orders',
       url: BASE + '/FoodBoxOrder/',
       tips: ['Opens the food box orders in P2.', 'A person checks and confirms it later.'] },
-    { key: 'agency', name: 'Agency pickup', sub: 'Opens PWW. Use the agency login',
-      url: '/pww/AgencyPickup/SelectDonor',
-      tips: ['This opens the agency web window (PWW). Log in with the agency’s own account.',
-             'Pick the store, enter the pounds, and leave it pending.'] },
-    { key: 'orowheat', name: 'Orowheat (Bimbo) bread', sub: 'Log in to 14th Street - Main',
-      url: BASE + '/RetailPickupMobile/PickupRouteIndex/',
-      tips: ['Be logged in to 14th Street - Main.', 'Pick the “Orowheat ONLY” route.'] },
     { key: 'mpp', name: 'Mobile pantry (MPP)', sub: 'Pick from: Mobile Pantry Truck',
       menu: /mobile\s*(produce|pantry)/i,
       tips: ['Opens Internal Programs → Mobile Produce.', 'Always pick from the Mobile Pantry Truck warehouse.'] },
@@ -428,6 +421,23 @@ window.P2H_LAUNCHER = true;
       url: BASE + '/Order/',
       tips: ['Add a new order for the agency.', 'A person releases, picks and confirms it later.'] }
   ];
+  var OROWHEAT_URL = BASE + '/RetailPickupMobile/PickupRouteIndex/';
+  // Store receiving first asks: our own Food Rescue stores, or Orowheat.
+  function screenStoreChoice() {
+    wrap.innerHTML = '';
+    wrap.appendChild(header('Store receiving'));
+    wrap.appendChild(el('p', { 'class': 'p2h-note', text: 'Which pickup is this?' }));
+    wrap.appendChild(el('button', { 'class': 'p2h-btn', onclick: function () { screenProgram(STORES); } }, [
+      el('div', { text: 'Food rescue' }),
+      el('div', { style: 'font-size:14px;font-weight:400;opacity:.85', text: 'Our store pickups, by day route' })
+    ]));
+    wrap.appendChild(el('button', { 'class': 'p2h-btn', onclick: function () { go(OROWHEAT_URL); } }, [
+      el('div', { text: 'Orowheat (Bimbo) bread' }),
+      el('div', { style: 'font-size:14px;font-weight:400;opacity:.85', text: 'Opens P2. Log in to 14th Street - Main, pick the “Orowheat ONLY” route' })
+    ]));
+    wrap.appendChild(el('p', { 'class': 'p2h-note', text: 'Nothing gets confirmed here. You check and finish in P2.' }));
+    wrap.appendChild(el('button', { 'class': 'p2h-btn small alt', text: '← Back', onclick: screenHome }));
+  }
   var STORES = { key: 'stores', name: 'Store receiving', route: true,
     tips: ['Pick the route for the day of the pickup.', 'Enter each store stop. Leave it for a person to check.'] };
   var ROUTES = [['Monday', 1], ['Tuesday', 2], ['Wednesday', 3], ['Thursday', 4], ['Friday', 5]];
@@ -493,7 +503,7 @@ window.P2H_LAUNCHER = true;
       } }));
     }
     wrap.appendChild(el('p', { 'class': 'p2h-note', text: 'Nothing gets confirmed here. You check and finish in P2.' }));
-    wrap.appendChild(el('button', { 'class': 'p2h-btn small alt', text: '← Back', onclick: p.route ? screenHome : screenOrders }));
+    wrap.appendChild(el('button', { 'class': 'p2h-btn small alt', text: '← Back', onclick: p.route ? screenStoreChoice : screenOrders }));
   }
 
   // ---------- Store receiving: say or type a stop, fill the Food Rescue stop form ----------
