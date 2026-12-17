@@ -1,0 +1,1485 @@
+/*
+ * P2 Helper: Vendor Pre-Receipts
+ * Runs inside a logged-in P2 (Primarius) page as a bookmarklet.
+ * It creates an UNCONFIRMED vendor pre-receipt and its line items.
+ * HARD RULE: it never confirms, receives, converts or approves anything.
+ * A person checks and finishes everything in the real P2 screens.
+ */
+(function () {
+  'use strict';
+  var BASE = '/primarius';
+  // DEMO mode (preview page): fake data, sends nothing.
+  var DEMO = !!window.P2H_DEMO;
+  // LAUNCHER mode (userscript): show a floating button; open the form when tapped.
+  var LAUNCHER = !!window.P2H_LAUNCHER;
+  var HOST_OK = DEMO || /primarius\.app$/i.test(location.hostname);
+  if (!HOST_OK) { alert('Open P2 and log in first, then open P2 Helper.'); return; }
+  if (document.getElementById('p2h-root')) { document.getElementById('p2h-root').style.display = 'block'; return; }
+  if (DEMO) {
+    window.fetch = demoFetch;
+  }
+  function demoFetch(url, opts) {
+    url = String(url);
+    var reply = function (t, u) { return Promise.resolve({ ok: true, status: 200, url: u || url, text: function () { return Promise.resolve(t); } }); };
+    if (opts && opts.method === 'POST') {
+      if (/(Vendor|FoodDonor)\/\d+\/PreReceipt\/Add/.test(url)) return reply('', location.origin + '/primarius/PreReceipt/1/Edit/');
+      return reply('{"Success":true}');
+    }
+    var now = Date.now();
+    if (/Inventory\/GetIndexData_Active/.test(url)) return reply(JSON.stringify({ Data: [
+      ['14th Street - Main', 'F2FEggs', 'F2F Eggs 15 dz', 'Walk-In', 12201, 40, 'Case', 1100, 'Refirgerated'],
+      ['14th Street - Main', 'F2FEggs', 'F2F Eggs 15 dz', 'BW Rec', 12240, 12, 'Case', 330, 'Refirgerated'],
+      ['2nd Street', 'LDEggs', 'Local Donated Eggs', 'Cooler', 11980, 85, 'Pounds', 85, 'Refirgerated'],
+      ['14th Street - Main', 'F2FCarrots', 'F2F Carrots', 'Prod ', 12210, 1800, 'Pounds', 1800, 'Refirgerated'],
+      ['14th Street - Main', 'CFProdBeets', 'CalFood Prod Beets', '27-A', 12188, 60, 'Case', 1500, 'Dry'],
+      ['14th Street - Main', 'PGERamen3', 'PG&E Ramen 3 oz', 'PW Hold', 12150, 300, 'Case', 2700, 'Dry'],
+      ['14th Street - Main', 'USDAChicken', 'USDA Chicken Leg Qtrs', 'Freezer', 12177, 38, 'Case', 1520, 'Frozen'],
+      ['CNP at 14th', 'CNPBread20', 'CNP Bread 20 oz', 'CNP Ground', 11857, 492, 'Each', 615, 'Dry'],
+      ['SP Delivery Truck', 'PGERamen3', 'PG&E Ramen 3 oz', 'DEFAULT PICK', 12151, 14, 'Case', 126, 'Dry'],
+      ['Mobile Produce Truck', 'F2FCarrots', 'F2F Carrots', 'DEFAULT PICK', 12211, 220, 'Pounds', 220, 'Refirgerated']
+    ].map(function (r, i) { return { Id: i + 1, WarehouseName: r[0], ProductRef: r[1], ProductName: r[2], WarehouseLocationName: r[3], PalletRef: String(r[4]), Quantity: r[5], UnitOfMeasureName: r[6], Weight: r[7], ProductStorageName: r[8], ReceiptRef: '26120' + (10 + i) }; }) }));
+    if (/Order\/GetIndexData_OpenOrders/.test(url)) return reply(JSON.stringify({ Data: [
+      { Id: 501, AgencyRef: 'UPA19', AgencyName: 'St. Vincent de Paul', AgencyDisp: '(UPA19) St. Vincent de Paul', ReferenceCode: 'OPU-12301', SystemOrderStatusName: 'Released', PickupDeliveryDate: '/Date(' + (now + 864e5) + ')/', TotalWeight: 1840, TotalCaseCount: 62, PickupWarehouse: '14th Street - Main' },
+      { Id: 502, AgencyRef: 'PA14', AgencyName: 'Jefferson', AgencyDisp: '(PA14) Jefferson', ReferenceCode: 'OPU-12305', SystemOrderStatusName: 'Entered', PickupDeliveryDate: '/Date(' + (now + 2 * 864e5) + ')/', TotalWeight: 620, TotalCaseCount: 20, PickupWarehouse: '14th Street - Main' }] }));
+    if (/ReceiptDetail\/GetIndexData/.test(url) && !/PreReceipt/.test(url)) return reply(JSON.stringify({ Data: [
+      { ProductRef: 'LDBread', ReceivedWeight: 120 }, { ProductRef: 'LDCakes', ReceivedWeight: 35 }, { ProductRef: 'LDDairy', ReceivedWeight: 48, Temperature: 38 },
+      { ProductRef: 'LDEggs', ReceivedWeight: 12, Temperature: 37 }, { ProductRef: 'LDProduceFresh', ReceivedWeight: 210 }, { ProductRef: 'LDFrozenMisc', ReceivedWeight: 30, Temperature: 5 }] }));
+    if (/Receipt\/GetIndexData_(Active|Inactive)/.test(url) && !/PreReceipt/.test(url)) return reply(JSON.stringify({ Data: /Inactive/.test(url) ? [] : [
+      { Id: 801, ReferenceCode: 'FOODRESC-rte3-don12-1', ContributorDisp: '(D04269) Costco EUR', ExpectedDate: '/Date(' + now + ')/' },
+      { Id: 802, ReferenceCode: 'AGPCKUP-0412', ContributorDisp: '(D04270) Safeway Eureka', AgencyDisp: '(UPA19) St. Vincent de Paul', ExpectedDate: '/Date(' + (now - 864e5) + ')/' }] }));
+    if (/FoodDonor\/GetIndexData_Active/.test(url)) return reply(JSON.stringify({ Data: [
+      { Id: 11, ReferenceCode: 'SampleFarm', Name: 'Sample Family Farm' }, { Id: 12, ReferenceCode: 'SampleStore', Name: 'Sample Grocery Store' }] }));
+    if (/FoodDonor\/\d+\/PreReceipt\/Add/.test(url)) return reply('<form method="post" action="/primarius/FoodDonor/11/PreReceipt/Add"><input name="ContributorId" value="11"></form>');
+    if (/Vendor\/GetIndexData_Active/.test(url)) return reply(JSON.stringify({ Data: [
+      { Id: 1, ReferenceCode: 'Costco', Name: 'Costco Wholesale' }, { Id: 2, ReferenceCode: 'CFL', Name: 'CalFood Logistics' },
+      { Id: 3, ReferenceCode: 'REFB', Name: 'Redwood Empire Food Bank' }, { Id: 4, ReferenceCode: 'Star', Name: 'StarFoods' }] }));
+    if (/PreReceipt\/GetIndexData_Active/.test(url)) return reply(JSON.stringify({ Data: [{ Id: 1, ContributorId: 4, ContributorDisp: '(Star) StarFoods', ReferenceCode: '2612031', SourceReferenceNo: '', ExpectedDate: '/Date(' + now + ')/' }] }));
+    if (/DynamicLookup/.test(url)) return reply(JSON.stringify([
+      { Value: 1, Display: '(F2FBeets) - F2F Beets' }, { Value: 2, Display: '(CFProdBeets) - CalFood Prod Beets' },
+      { Value: 3, Display: '(PGERamen3) - PG&E Ramen 3 oz' }, { Value: 4, Display: '(GrnBeans) - Green Beans Canned' },
+      { Value: 5, Display: '(Rice25) - Rice 25 lb' }, { Value: 6, Display: '(CornCan) - Corn Canned' }]));
+    if (/Product\/GetIndexData_Active/.test(url)) return reply(JSON.stringify({ Data: [
+      { Id: 1, ProductCategoryName: 'F2F' }, { Id: 2, ProductCategoryName: 'CF' }, { Id: 3, ProductCategoryName: 'PGE' },
+      { Id: 91, ReferenceCode: 'F2FEggs', ProductCategoryName: 'F2F' }, { Id: 92, ReferenceCode: 'F2FCarrots', ProductCategoryName: 'F2F' }, { Id: 93, ReferenceCode: 'CFProdBeets', ProductCategoryName: 'CF' }, { Id: 94, ReferenceCode: 'PGERamen3', ProductCategoryName: 'PGE' }, { Id: 95, ReferenceCode: 'USDAChicken', ProductCategoryName: 'USDA' }, { Id: 96, ReferenceCode: 'LDEggs', ProductCategoryName: 'LD' }, { Id: 97, ReferenceCode: 'CNPBread20', ProductCategoryName: 'CNP' },
+      { Id: 4, ProductCategoryName: 'Purch', 'UnitOfMeasureId::UnitOfMeasure.Name': 'Case', UnitWeight: 15, PackagingComment: '15/1 lb' }, { Id: 5, ProductCategoryName: 'Purch' }, { Id: 6, ProductCategoryName: 'Purch' }] }));
+    if (/Product\/\d+\/Edit/.test(url)) return reply('<input id="UnitWeight" value="1">');
+    if (/Vendor\/\d+\/PreReceipt\/Add/.test(url)) return reply('<form method="post" action="/primarius/Vendor/1/PreReceipt/Add"><input name="ContributorId" value="1"></form>');
+    if (/FoodRescueStopIndex/.test(url)) return reply('<table>' + ['Safeway Eureka', 'Costco', 'Murphy\'s Market', 'Wal-Mart', 'Target', 'North Coast Co-op', 'Eureka Natural Foods', 'St. Joseph Hospital'].map(function (n, i) {
+      return '<tr><td>' + n + '</td><td><a href="/primarius/FoodRescue/3/FoodRescueAdd?routedetailid=' + (11 + i) + '">Enter</a></td></tr>'; }).join('') + '</table>');
+    if (/FoodRescueAdd\?routedetailid=4[78]/.test(url)) return reply('<form method="post" action="/primarius/FoodRescue/5/FoodRescueOrderAdd?routedetailid=47"><table><tr><th>Product</th><th>Limit</th><th>Qty</th></tr>' +
+      [['LDBread', 120], ['LDProduceFresh', 300], ['LDNonPerish', 85], ['LDDairy', 40]].map(function (r, i) {
+        return '<tr><td>' + r[0] + '<input type="hidden" name="Items[' + i + '].ProductId" value="' + i + '"></td><td>' + r[1] + '</td><td><input name="Items[' + i + '].OrderedQuantity" value=""></td></tr>'; }).join('') +
+      '</table><input type="submit" name="btnSave" value="Save"></form>', location.origin + '/primarius/FoodRescue/5/FoodRescueOrderAdd?routedetailid=47');
+    if (/FoodRescueAdd/.test(url)) return reply('<form method="post" action="/primarius/FoodRescue/3/FoodRescueAdd?routedetailid=11"><table>' +
+      ['LDBread', 'LDCakes', 'LDNonPerish', 'LDProduceFresh', 'LDDairy', 'LDMeat'].map(function (r, i) {
+        return '<tr><td>' + r + '<input type="hidden" name="Items[' + i + '].ProductId" value="' + i + '"></td><td><input name="Items[' + i + '].RequestedQuantity" value=""></td></tr>'; }).join('') +
+      '</table><input type="submit" name="btnSave" value="Save"></form>');
+    if (/PreReceiptDetail\/Add/.test(url)) return reply('<form method="post"><input name="ProductId"></form>');
+    if (/PreReceiptDetail\/GetIndexData/.test(url)) return reply(JSON.stringify({ Data: new Array(state.lines.length).fill({}) }));
+    return reply('{}');
+  }
+
+  // Safety guard: refuse any request that looks like confirming or receiving.
+  var BLOCK = /confirm|receive|convert|approve|post(ing)?\b|markas/i;
+  function guard(url) {
+    var path = String(url).split('?')[0];
+    if (BLOCK.test(path)) throw new Error('Blocked: the helper never confirms or receives anything.');
+  }
+
+  // ---------- small helpers ----------
+  function $(sel, root) { return (root || document).querySelector(sel); }
+  function el(tag, attrs, kids) {
+    var e = document.createElement(tag);
+    for (var k in (attrs || {})) {
+      if (k === 'text') e.textContent = attrs[k];
+      else if (k.slice(0, 2) === 'on') e.addEventListener(k.slice(2), attrs[k]);
+      else e.setAttribute(k, attrs[k]);
+    }
+    (kids || []).forEach(function (c) { if (c) e.appendChild(typeof c === 'string' ? document.createTextNode(c) : c); });
+    return e;
+  }
+  function getHtml(url) {
+    guard(url);
+    return fetch(url, { credentials: 'same-origin', headers: { 'X-Requested-With': 'XMLHttpRequest' } })
+      .then(function (r) { if (!r.ok) throw new Error('P2 said ' + r.status + ' for ' + url.split('?')[0]); return r.text(); });
+  }
+  function getJson(url) { return getHtml(url).then(function (t) { return JSON.parse(t); }); }
+  function parse(html) { return new DOMParser().parseFromString(html, 'text/html'); }
+  function rowsOf(j) {
+    if (Array.isArray(j)) return (j[0] && j[0].Rows) ? j[0].Rows : j;
+    return j.Rows || j.rows || j.data || j.Data || [];
+  }
+  // Collect a parsed form's fields the way a browser would submit them.
+  function formFields(form) {
+    var out = [];
+    Array.prototype.forEach.call(form.elements, function (e) {
+      if (!e.name || e.disabled) return;
+      if (e.type === 'submit' || e.type === 'button' || e.type === 'reset' || e.type === 'file') return;
+      if ((e.type === 'checkbox' || e.type === 'radio') && !e.checked) return;
+      if (e.tagName === 'SELECT') {
+        var o = e.options[e.selectedIndex]; out.push([e.name, o ? o.value : '']); return;
+      }
+      out.push([e.name, e.value]);
+    });
+    return out;
+  }
+  function setField(list, name, value) {
+    var found = false;
+    for (var i = 0; i < list.length; i++) {
+      if (list[i][0] === name) {
+        // Checkbox pairs: keep the hidden "false" companion, only replace the first.
+        if (!found) { list[i][1] = String(value); found = true; }
+      }
+    }
+    if (!found) list.push([name, String(value)]);
+  }
+  function postForm(action, fields) {
+    guard(action);
+    var body = new URLSearchParams();
+    fields.forEach(function (f) { body.append(f[0], f[1]); });
+    return fetch(action, {
+      method: 'POST', credentials: 'same-origin', body: body,
+      headers: { 'X-Requested-With': 'XMLHttpRequest', 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8' }
+    }).then(function (r) { return r.text().then(function (t) { return { ok: r.ok, status: r.status, url: r.url, text: t }; }); });
+  }
+  function p2Date(iso) { // 2026-12-22 -> 12/22/2026 8:00:00 AM
+    var p = iso.split('-'); return p[1] + '/' + p[2] + '/' + p[0] + ' 8:00:00 AM';
+  }
+  function today() { var d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 10); }
+  function packText(ln, pre) {
+    if (!ln.perCase && !ln.oz) return '';
+    return pre + (ln.perCase || '?') + ' per case' + (ln.oz ? ' × ' + ln.oz + ' oz' : '');
+  }
+  function money(n) { return '$' + (Math.round(n * 100) / 100).toFixed(2); }
+  function round5(n) { return Math.round(n * 100000) / 100000; }
+
+  // ---------- data from P2 ----------
+  var vendors = [], donors = [], products = [], sampleId = null;
+  var LIST_Q = '?filterscount=0&groupscount=0&sortorder=asc&pagenum=0&pagesize=5000&recordstartindex=0&recordendindex=5000';
+  function toPeople(j) {
+    return rowsOf(j).map(function (v) {
+      var ref = v.ReferenceCode || v.Ref || '', name = v.Name || v.ContributorName || '';
+      return { id: v.Id, label: '(' + ref + ') ' + name };
+    }).filter(function (v) { return v.id; });
+  }
+  // Loads every active vendor (purchases) and product donor (donations) from P2 when the helper opens.
+  function loadVendors() {
+    return Promise.all([
+      getJson(BASE + '/Vendor/GetIndexData_Active' + LIST_Q).then(function (j) { vendors = toPeople(j); }),
+      getJson(BASE + '/FoodDonor/GetIndexData_Active' + LIST_Q).then(function (j) { donors = toPeople(j); }).catch(function () { donors = []; })
+    ]);
+  }
+  function findAnyPreReceiptId() {
+    return getJson(BASE + '/PreReceipt/GetIndexData_Active?pagenum=0&pagesize=1').then(function (j) {
+      var r = rowsOf(j)[0];
+      if (!r || !r.Id) throw new Error('Could not find any pre-receipt to load the product list from.');
+      sampleId = r.Id;
+    });
+  }
+  function loadProducts() {
+    return findAnyPreReceiptId().then(function () {
+      return getJson(BASE + '/PreReceipt/' + sampleId + '/PreReceiptDetail/DynamicLookup?vmPropertyName=ProductId');
+    }).then(function (j) {
+      products = j.filter(function (p) { return p.Value; }).map(function (p) { return { id: p.Value, label: p.Display, cat: '' }; });
+      return loadProductCats().catch(function () { /* funding filter just stays hidden */ });
+    });
+  }
+  // Funding = the product's Product Category (e.g. PGE, F2F, CalFood). Used to shorten the product list.
+  function loadProductCats() {
+    return getJson(BASE + '/Product/GetIndexData_Active?filterscount=0&groupscount=0&sortorder=asc&pagenum=0&pagesize=5000&recordstartindex=0&recordendindex=5000')
+      .then(function (j) {
+        var byId = {};
+        rowsOf(j).forEach(function (r) { if (r.Id) byId[r.Id] = r; });
+        products.forEach(function (p) {
+          var r = byId[p.id]; if (!r) return;
+          // Funding = Product Category (CF, DHHS, PGE, F2F, USDA...).
+          p.cat = String(r['ProductCategoryId::ProductCategory.Name'] || r.ProductCategoryName || '');
+          var uom = r['UnitOfMeasureId::UnitOfMeasure.Name'] || '';
+          p.uom = uom; p.pack = r.PackagingComment || '';
+          if (uom) p.label += '  ·  ' + uom;
+          if (r.UnitWeight != null && !isNaN(parseFloat(r.UnitWeight))) unitWeightCache[p.id] = parseFloat(r.UnitWeight);
+        });
+      });
+  }
+  function fundingList() {
+    var seen = {};
+    products.forEach(function (p) { if (p.cat) seen[p.cat] = 1; });
+    return Object.keys(seen).sort();
+  }
+  var unitWeightCache = {};
+  function unitWeight(productId) {
+    if (unitWeightCache[productId] != null) return Promise.resolve(unitWeightCache[productId]);
+    return getHtml(BASE + '/Product/' + productId + '/Edit/').then(function (h) {
+      var d = parse(h), f = d.getElementById('UnitWeight') || d.querySelector('[name="UnitWeight"]');
+      var w = f ? parseFloat(f.value) : NaN;
+      unitWeightCache[productId] = isNaN(w) ? 0 : w;
+      return unitWeightCache[productId];
+    });
+  }
+
+  // ---------- voice ----------
+  var SR = DEMO ? null : (window.SpeechRecognition || window.webkitSpeechRecognition);
+  function toast(t) {
+    var d = el('div', { text: t });
+    d.setAttribute('style', 'position:fixed;left:12px;right:12px;bottom:16px;z-index:2147483001;background:#222;color:#fff;padding:12px 14px;border-radius:10px;font:16px system-ui,sans-serif;text-align:center');
+    document.body.appendChild(d); setTimeout(function () { d.remove(); }, 4000);
+  }
+  function micFor(input, onText) {
+    if (!SR) return null;
+    return el('button', { type: 'button', 'class': 'p2h-mic', title: 'Speak', text: '🎤', onclick: function () {
+      var r = new SR(); r.lang = 'en-US'; r.interimResults = false; r.maxAlternatives = 1;
+      var b = this; b.classList.add('on');
+      r.onresult = function (e) { var t = e.results[0][0].transcript; if (onText) onText(t); else { input.value = t; input.dispatchEvent(new Event('input')); } };
+      r.onend = function () { b.classList.remove('on'); };
+      r.onerror = function (e) { b.classList.remove('on'); toast(e && e.error === 'no-speech' ? 'I didn\u2019t hear anything. Try again.' : 'The mic isn\u2019t working here. Use the mic on your keyboard instead.'); };
+      try { r.start(); } catch (err) { b.classList.remove('on'); toast('The mic isn\u2019t working here. Use the mic on your keyboard instead.'); }
+    } });
+  }
+  // "12 cases at 18.50" / "twelve at eighteen fifty" (digits only are reliable)
+  function parseSpokenLine(t) {
+    var nums = (t.match(/\d+(\.\d+)?/g) || []).map(Number);
+    var words = t.replace(/\d+(\.\d+)?/g, ' ').replace(/\b(cases?|each|eaches|at|for|dollars?|cents?|of|and|units?|bags?|boxes?)\b/gi, ' ').replace(/\s+/g, ' ').trim();
+    return { words: words, qty: nums[0], cost: nums[1] };
+  }
+
+  // ---------- picker (searchable list) ----------
+  function picker(placeholder, getItems, onPick) {
+    var wrap = el('div', { 'class': 'p2h-pick' });
+    var input = el('input', { type: 'search', placeholder: placeholder, autocomplete: 'off' });
+    var list = el('div', { 'class': 'p2h-list' });
+    var chosen = null;
+    function show() {
+      var q = input.value.toLowerCase().split(/\s+/).filter(Boolean);
+      list.innerHTML = '';
+      if (!q.length) return;
+      var hits = matches();
+      if (!hits.length) { list.appendChild(el('div', { 'class': 'p2h-note', style: 'padding:8px 2px', text: 'No match. Try fewer letters.' })); return; }
+      list.appendChild(el('div', { 'class': 'p2h-note', style: 'padding:6px 2px', text: 'Tap one to pick it:' }));
+      hits.slice(0, 8).forEach(function (it) {
+        list.appendChild(el('div', { 'class': 'p2h-opt', text: it.label, onclick: function () { pick(it); } }));
+      });
+    }
+    function matches() {
+      var q = input.value.toLowerCase().split(/\s+/).filter(Boolean);
+      return getItems().filter(function (it) {
+        var l = it.label.toLowerCase(); return q.every(function (w) { return l.indexOf(w) >= 0; });
+      });
+    }
+    function pick(it) { chosen = it; input.value = it.label; list.innerHTML = ''; input.classList.remove('p2h-need'); onPick(it); }
+    input.addEventListener('input', function () { chosen = null; onPick(null); show(); });
+    var row = el('div', { 'class': 'p2h-row' }, [input, micFor(input)]);
+    wrap.appendChild(row); wrap.appendChild(list);
+    // If only one thing matches what they typed or said, pick it for them.
+    input.addEventListener('change', function () { if (!chosen && input.value) { var h = matches(); if (h.length === 1) pick(h[0]); } });
+    wrap.get = function () { return chosen; };
+    wrap.nudge = function () {
+      if (!chosen && input.value) { var h = matches(); if (h.length === 1) { pick(h[0]); return true; } }
+      input.classList.add('p2h-need');
+      wrap.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      show(); if (!input.value) input.focus();
+      return false;
+    };
+    wrap.set = function (text) { input.value = text; input.dispatchEvent(new Event('input')); };
+    return wrap;
+  }
+
+  // ---------- UI ----------
+  var css = '#p2h-root{position:fixed;inset:0;z-index:2147483000;background:#f4f6f2;overflow:auto;font:17px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;color:#1d2b1d;-webkit-text-size-adjust:100%}' +
+    '#p2h-root *{box-sizing:border-box}' +
+    '.p2h-wrap{max-width:560px;margin:0 auto;padding:0 14px 120px}' +
+    '.p2h-logo{background:#fff;border-bottom:1px solid #dfe6dc;margin:0 -14px 10px;padding:10px 14px;text-align:center}.p2h-logo img{max-width:100%;height:auto;max-height:70px}' +
+    '.p2h-top{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px}' +
+    '.p2h-top h1{font-size:21px;margin:0;color:#3f7d1c}' +
+    '.p2h-card{background:#fff;border-radius:12px;padding:12px;margin:10px 0;box-shadow:0 1px 3px rgba(0,0,0,.12)}' +
+    '.p2h-card h2{font-size:17px;margin:0 0 8px}' +
+    '#p2h-root label{display:block;font-weight:600;margin:10px 0 4px}' +
+    '#p2h-root input,#p2h-root textarea{width:100%;font-size:17px;padding:10px;border:1px solid #b9c4b5;border-radius:8px;background:#fff;color:#111}' +
+    '.p2h-row{display:flex;gap:6px;align-items:center}' +
+    '.p2h-row input{flex:1}' +
+    '.p2h-mic{font-size:20px;border:1px solid #b9c4b5;background:#fff;border-radius:8px;padding:8px 10px}' +
+    '.p2h-mic.on{background:#ffe2e2;border-color:#d33}' +
+    '#p2h-root input.p2h-need{border:3px solid #d33}' +
+    '#p2h-root select.p2h-sel{width:100%;font-size:17px;padding:10px;border:1px solid #b9c4b5;border-radius:8px;background:#fff;color:#111}' +
+    '.p2h-list{border-radius:8px;overflow:hidden}' +
+    '.p2h-opt{padding:11px 10px;border-bottom:1px solid #e3e8e0;background:#fbfdfa}' +
+    '.p2h-opt:active{background:#e3f1d8}' +
+    '.p2h-btn{display:block;width:100%;font-size:18px;font-weight:600;padding:14px;border-radius:10px;border:0;margin:10px 0;background:#5a9e2f;color:#fff}' +
+    '.p2h-btn.alt{background:#fff;color:#3f7d1c;border:2px solid #5a9e2f}' +
+    '.p2h-btn.small{display:inline-block;width:auto;padding:8px 12px;font-size:15px;margin:0}' +
+    '.p2h-btn:disabled{opacity:.5}' +
+    '.p2h-x{background:none;border:0;font-size:26px;color:#555}' +
+    '.p2h-line{border-top:1px solid #e3e8e0;padding:8px 0;display:flex;justify-content:space-between;gap:8px}' +
+    '.p2h-two{display:flex;gap:8px}.p2h-two>div{flex:1}' +
+    '.p2h-note{font-size:14px;color:#55624f}' +
+    '.p2h-warn{background:#fff4d6;border-left:4px solid #e0a800;padding:8px 10px;border-radius:6px;margin:8px 0;font-size:15px}' +
+    '.p2h-err{background:#ffe2e2;border-left:4px solid #d33;padding:8px 10px;border-radius:6px;margin:8px 0;font-size:15px}' +
+    '.p2h-ok{background:#e3f1d8;border-left:4px solid #5a9e2f;padding:8px 10px;border-radius:6px;margin:8px 0}' +
+    '.p2h-log div{font-size:15px;padding:2px 0}';
+  document.head.appendChild(el('style', { id: 'p2h-style', text: css }));
+
+  var root = el('div', { id: 'p2h-root' });
+  if (LAUNCHER) root.style.display = 'none';
+  var wrap = el('div', { 'class': 'p2h-wrap' });
+  root.appendChild(wrap);
+  document.body.appendChild(root);
+
+  // Logo: each site/phone adds its own. Saved on this device only (no logo is in the public code).
+  var LOGO_KEY = 'p2h_logo';
+  function getLogo() { try { return localStorage.getItem(LOGO_KEY) || ''; } catch (e) { return ''; } }
+  function pickLogo() {
+    var f = el('input', { type: 'file', accept: 'image/*' });
+    f.addEventListener('change', function () {
+      var file = f.files && f.files[0]; if (!file) return;
+      var rd = new FileReader();
+      rd.onload = function () {
+        var img = new Image();
+        img.onload = function () {
+          var w = Math.min(640, img.width), h = Math.round(img.height * w / img.width);
+          var c = document.createElement('canvas'); c.width = w; c.height = h;
+          var x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, w, h); x.drawImage(img, 0, 0, w, h);
+          try { localStorage.setItem(LOGO_KEY, c.toDataURL('image/jpeg', 0.88)); toast('Logo saved on this device.'); }
+          catch (e) { toast('Could not save the logo here.'); }
+          screenHome();
+        };
+        img.src = rd.result;
+      };
+      rd.readAsDataURL(file);
+    });
+    f.click();
+  }
+  function header(title) {
+    if (DEMO) title = title + ' (preview)';
+    var demoNote = DEMO ? el('div', { 'class': 'p2h-warn', text: 'PREVIEW ONLY. Nothing here is saved to P2. To make a real pre-receipt, open P2 and tap the green P2 Helper button.' }) : null;
+    var logo = getLogo();
+    var frag = el('div', {}, [logo ? el('div', { 'class': 'p2h-logo' }, [el('img', { src: logo, alt: 'Logo' })]) : null]);
+    frag.appendChild(el('div', { 'class': 'p2h-top' }, [
+      el('h1', { text: title }),
+      el('button', { 'class': 'p2h-x', title: 'Close helper', text: '✕', onclick: function () { if (DEMO) { screenHome(); return; } root.style.display = 'none'; if (launcher) launcher.style.display = 'block'; } })
+    ]));
+    if (demoNote) frag.appendChild(demoNote);
+    return frag;
+  }
+
+  // ---------- state ----------
+  var state = { kind: 'Purchased', vendor: null, date: today(), orderNo: '', comment: '', funding: '', lines: [] };
+
+  function screenLoading() {
+    wrap.innerHTML = '';
+    wrap.appendChild(header('P2 Helper (beta)'));
+    wrap.appendChild(el('div', { 'class': 'p2h-card', text: 'Loading vendors and products from P2…' }));
+    Promise.all([loadVendors(), loadProducts()]).then(screenHome).catch(function (e) {
+      wrap.appendChild(el('div', { 'class': 'p2h-err', text: 'Could not load from P2: ' + e.message + '. Are you logged in?' }));
+    });
+  }
+
+  function screenHome() {
+    wrap.innerHTML = '';
+    wrap.appendChild(header('P2 Helper (beta)'));
+    wrap.appendChild(el('p', { 'class': 'p2h-note', text: 'This helper never confirms anything. You check and finish in P2.' }));
+    wrap.appendChild(el('button', { 'class': 'p2h-btn', text: 'New pre-receipt', onclick: screenForm }));
+    wrap.appendChild(el('button', { 'class': 'p2h-btn', text: 'Orders / Usages', onclick: screenOrders }));
+    wrap.appendChild(el('button', { 'class': 'p2h-btn', text: 'Store receiving', onclick: function () { screenProgram(STORES); } }));
+    wrap.appendChild(el('button', { 'class': 'p2h-btn alt', disabled: 'disabled', text: 'Food boxes (coming later)' }));
+    wrap.appendChild(el('button', { 'class': 'p2h-btn', text: 'Ask a question', onclick: screenLookup }));
+    wrap.appendChild(el('button', { 'class': 'p2h-btn small alt', text: getLogo() ? 'Change logo' : 'Add your logo', onclick: pickLogo }));
+  }
+
+  // ---------- Orders: pick the program, then open the right P2 screen ----------
+  // Only opens P2 pages. Never confirms anything.
+  var PROGRAMS = [
+    { key: 'foodbox', name: 'Food boxes', sub: 'Food box orders',
+      url: BASE + '/FoodBoxOrder/',
+      tips: ['Opens the food box orders in P2.', 'A person checks and confirms it later.'] },
+    { key: 'agency', name: 'Agency pickup', sub: 'Opens PWW. Use the agency login',
+      url: '/pww/AgencyPickup/SelectDonor',
+      tips: ['This opens the agency web window (PWW). Log in with the agency’s own account.',
+             'Pick the store, enter the pounds, and leave it pending.'] },
+    { key: 'orowheat', name: 'Orowheat (Bimbo) bread', sub: 'Log in to 14th Street - Main',
+      url: BASE + '/RetailPickupMobile/PickupRouteIndex/',
+      tips: ['Be logged in to 14th Street - Main.', 'Pick the “Orowheat ONLY” route.'] },
+    { key: 'mpp', name: 'Mobile pantry (MPP)', sub: 'Pick from: Mobile Pantry Truck',
+      menu: /mobile\s*(produce|pantry)/i,
+      tips: ['Opens Internal Programs → Mobile Produce.', 'Always pick from the Mobile Pantry Truck warehouse.'] },
+    { key: 'senior', name: 'Senior programs', sub: 'Pick from: Senior Programs',
+      menu: /mobile\s*(produce|pantry)/i,
+      tips: ['Opens Internal Programs → Mobile Produce.', 'Always pick from the Senior Programs warehouse.'] },
+    { key: 'pantry', name: 'Pantry Network', sub: 'Regular order, 14th Street',
+      url: BASE + '/Order/',
+      tips: ['Add a new order for the agency.', 'Pick from 14th Street.'] },
+    { key: 'npn', name: 'Nonprofit Network', sub: 'Pick from: NPN',
+      url: BASE + '/Order/',
+      tips: ['Add a new order for the agency.', 'Always pick from the NPN warehouse.'] },
+    { key: 'cnp', name: 'Child Nutrition (CNP)', sub: 'Backpack and summer. Pick from: CNP',
+      url: BASE + '/Order/',
+      tips: ['Backpack and summer are done the same way.', 'Always pick from the CNP warehouse at 14th Street.'] },
+    { key: 'other', name: 'Others', sub: 'Everything else',
+      url: BASE + '/Order/',
+      tips: ['Add a new order for the agency.', 'A person releases, picks and confirms it later.'] }
+  ];
+  var STORES = { key: 'stores', name: 'Store receiving', route: true,
+    tips: ['Pick the route for the day of the pickup.', 'Enter each store stop. Leave it for a person to check.'] };
+  var ROUTES = [['Monday', 1], ['Tuesday', 2], ['Wednesday', 3], ['Thursday', 4], ['Friday', 5]];
+
+  function screenOrders() {
+    wrap.innerHTML = '';
+    wrap.appendChild(header('Orders / Usages'));
+    wrap.appendChild(el('p', { 'class': 'p2h-note', text: 'Which program is this for?' }));
+    PROGRAMS.forEach(function (p) {
+      var b = el('button', { 'class': 'p2h-btn alt', onclick: function () { openProgram(p); } }, [
+        el('div', { text: p.name }),
+        el('div', { style: 'font-size:14px;font-weight:400;opacity:.75', text: p.sub })
+      ]);
+      wrap.appendChild(b);
+    });
+    wrap.appendChild(el('button', { 'class': 'p2h-btn small alt', text: '← Back', onclick: screenHome }));
+  }
+
+  // Find a link in P2's own menu by its words (used when we don't know the page address).
+  function findMenuLink(re) {
+    var links = document.querySelectorAll('a[href]');
+    for (var i = 0; i < links.length; i++) {
+      var a = links[i];
+      if (a.closest && a.closest('#p2h-root')) continue;
+      if (re.test(a.textContent || '') && !/^javascript:|#$/.test(a.getAttribute('href'))) return a.href;
+    }
+    return null;
+  }
+
+  var P2_SITE = 'https://foodforpeople.primarius.app';
+  function go(url) {
+    if (DEMO) { window.open(P2_SITE + url, '_blank'); return; }
+    location.href = url;
+  }
+
+  // Tap a program: open its P2 page right away (store pickups ask the day first).
+  function openProgram(p) {
+    if (p.route) { screenProgram(p); return; }
+    var url = p.url || (DEMO ? null : findMenuLink(p.menu));
+    if (url) go(url);
+    else toast('In P2, tap Internal Programs, then Mobile Produce.');
+  }
+
+  function screenProgram(p) {
+    wrap.innerHTML = '';
+    wrap.appendChild(header(p.name));
+    var card = el('div', { 'class': 'p2h-card' });
+    p.tips.forEach(function (t) { card.appendChild(el('p', { style: 'margin:6px 0', text: '• ' + t })); });
+    wrap.appendChild(card);
+    if (p.route) {
+      var dow = new Date().getDay(); // 1 = Monday
+      wrap.appendChild(el('p', { 'class': 'p2h-note', text: 'Which day’s route?' }));
+      ROUTES.forEach(function (r) {
+        wrap.appendChild(el('button', { 'class': 'p2h-btn' + (r[1] === dow ? '' : ' alt'), text: r[0] + ' route',
+          onclick: function () { screenStoreEntry(r[0], r[1]); } }));
+      });
+      wrap.appendChild(el('button', { 'class': 'p2h-btn', style: 'background:#2f6f9e', text: 'Distribute to Lobby & Choice Pantry', onclick: screenDistribute }));
+    } else {
+      wrap.appendChild(el('button', { 'class': 'p2h-btn', text: 'Open in P2', onclick: function () {
+        var url = p.url || findMenuLink(p.menu);
+        if (url) go(url);
+        else toast('I could not find it. In the P2 menu, tap Internal Programs, then Mobile Produce.');
+      } }));
+    }
+    wrap.appendChild(el('p', { 'class': 'p2h-note', text: 'Nothing gets confirmed here. You check and finish in P2.' }));
+    wrap.appendChild(el('button', { 'class': 'p2h-btn small alt', text: '← Back', onclick: p.route ? screenHome : screenOrders }));
+  }
+
+  // ---------- Store receiving: say or type a stop, fill the Food Rescue stop form ----------
+  // Saves the stop form only. Never presses Receive.
+  var CATS = [ // checked in this order; first match wins
+    { ref: 'LDNon-DairyPer', label: 'Non-dairy perishable', re: /non[\s-]*dairy|deli/ },
+    { ref: 'LDNon-Food', label: 'Non-food', re: /non[\s-]*food/ },
+    { ref: 'LDNonPerish', label: 'Non-perishable', re: /non[\s-]*perish|\bnp\b|dry|shelf/ },
+    { ref: 'LDCakes', label: 'Cakes & pastries', re: /cake|pastr|dessert|donut|doughnut/ },
+    { ref: 'LDBread', label: 'Bread', re: /bread|bakery|baked/ },
+    { ref: 'LDDairy', label: 'Dairy', re: /dairy|milk|cheese|yogurt/ },
+    { ref: 'LDProduceFresh', label: 'Produce', re: /produce|fruit|veg/ },
+    { ref: 'LDMeat', label: 'Meat', re: /meat|chicken|beef|pork/ },
+    { ref: 'LDEggs', label: 'Eggs', re: /egg/ },
+    { ref: 'LDDrinks', label: 'Drinks', re: /drink|beverage|juice|soda|water/ },
+    { ref: 'LDFrozenMisc', label: 'Frozen', re: /frozen/ }
+  ];
+  var NUMW = { zero: 0, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10,
+    eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16, seventeen: 17, eighteen: 18,
+    nineteen: 19, twenty: 20, thirty: 30, forty: 40, fifty: 50, sixty: 60, seventy: 70, eighty: 80, ninety: 90 };
+  function wordsToDigits(t) {
+    t = t.toLowerCase().replace(/(\d),(\d)/g, '$1$2').replace(/-/g, ' ');
+    // "twenty five" -> 25, "six" -> 6
+    return t.replace(/\b(twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)\s+(one|two|three|four|five|six|seven|eight|nine)\b/g,
+      function (m, a, b) { return String(NUMW[a] + NUMW[b]); })
+      .replace(/\b(zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)\b/g,
+      function (m) { return String(NUMW[m]); });
+  }
+  // "Safeway 50 pounds of bread 25 pounds nonperishables 6 cases pastries"
+  function parseStop(text) {
+    var t = wordsToDigits(text);
+    var first = t.search(/\d/);
+    var store = (first < 0 ? t : t.slice(0, first)).replace(/[,.:;]/g, ' ').trim();
+    var items = [], unknown = [];
+    var re = /(\d+(?:\.\d+)?)\s*(pounds?|lbs?|#)?\s*(?:of\s+)?([^\d]*)/g, m;
+    while ((m = re.exec(t))) {
+      var what = m[3].replace(/[,.;]/g, ' ').replace(/\band\b/g, ' ').trim();
+      var cat = null;
+      for (var i = 0; i < CATS.length; i++) if (CATS[i].re.test(what)) { cat = CATS[i]; break; }
+      if (cat) items.push({ cat: cat, qty: Math.round(parseFloat(m[1])) });
+      else unknown.push(m[0].trim());
+    }
+    return { store: store, items: items, unknown: unknown };
+  }
+
+  function loadStops(route) {
+    return getHtml(BASE + '/FoodRescue/' + route + '/FoodRescueStopIndex').then(function (h) {
+      var dd = parse(h), seen = {}, stops = [];
+      Array.prototype.forEach.call(dd.querySelectorAll('a[href*="routedetailid="]'), function (a) {
+        var id = (a.getAttribute('href').match(/routedetailid=(\d+)/i) || [])[1];
+        if (!id || seen[id]) return; seen[id] = 1;
+        var row = a.closest('tr') || a.parentNode;
+        var c = row.cloneNode(true);
+        Array.prototype.forEach.call(c.querySelectorAll('a,button,input'), function (x) { if ((x.textContent || '').trim().length < 12) x.remove(); });
+        var name = (c.textContent || a.textContent).replace(/\s+/g, ' ').trim() || a.textContent.trim();
+        stops.push({ id: id, label: name });
+      });
+      return stops;
+    });
+  }
+  function matchStop(stops, said) {
+    var words = said.toLowerCase().split(/\s+/).filter(function (w) { return w.length > 2; });
+    if (!words.length) return null;
+    var best = null, score = 0;
+    stops.forEach(function (s) {
+      var l = s.label.toLowerCase(), n = 0;
+      words.forEach(function (w) { if (l.indexOf(w) >= 0) n++; });
+      if (n > score) { score = n; best = s; }
+    });
+    return best;
+  }
+
+  function screenStoreEntry(day, route) {
+    wrap.innerHTML = '';
+    wrap.appendChild(header(day + ' stores'));
+    var box = el('div', { 'class': 'p2h-card' });
+    wrap.appendChild(box);
+    box.appendChild(el('div', { 'class': 'p2h-note', text: 'Loading this route’s stores…' }));
+    loadStops(route).then(function (stops) {
+      box.innerHTML = '';
+      if (!stops.length) {
+        box.appendChild(el('div', { 'class': 'p2h-err', text: 'I could not find the stores for this route. Opening it in P2 instead.' }));
+        setTimeout(function () { go(BASE + '/FoodRescue/' + route + '/FoodRescueStopIndex'); }, 1500);
+        return;
+      }
+      box.appendChild(el('h2', { text: 'Say or type one store' }));
+      box.appendChild(el('div', { 'class': 'p2h-note', text: 'Example: Safeway 50 pounds bread, 25 pounds non-perishable, 30 pounds produce' }));
+      var input = el('textarea', { rows: '3', style: 'flex:1', placeholder: 'Store and pounds' });
+      var mic = micFor(input, function (t) { input.value = (input.value ? input.value + ' ' : '') + t; });
+      box.appendChild(el('div', { 'class': 'p2h-row' }, [input, mic]));
+      box.appendChild(el('button', { 'class': 'p2h-btn', text: 'Next: check it', onclick: function () {
+        if (!input.value.trim()) { toast('Say or type the store and pounds first.'); return; }
+        screenStoreReview(day, route, stops, input.value);
+      } }));
+    }).catch(function (e) {
+      box.innerHTML = '';
+      box.appendChild(el('div', { 'class': 'p2h-err', text: 'Could not load the route: ' + e.message + '. Are you logged in?' }));
+    });
+    wrap.appendChild(el('button', { 'class': 'p2h-btn small alt', text: 'Open this route in P2', onclick: function () { go(BASE + '/FoodRescue/' + route + '/FoodRescueStopIndex'); } }));
+    wrap.appendChild(el('button', { 'class': 'p2h-btn small alt', text: '← Back', onclick: function () { screenProgram(STORES); } }));
+  }
+
+  function screenStoreReview(day, route, stops, said) {
+    var p = parseStop(said);
+    wrap.innerHTML = '';
+    wrap.appendChild(header('Check this stop'));
+    wrap.appendChild(el('div', { 'class': 'p2h-note', text: 'You said: “' + said + '”' }));
+    var card = el('div', { 'class': 'p2h-card' });
+    wrap.appendChild(card);
+    card.appendChild(el('h2', { text: 'Store' }));
+    var sel = el('select', { 'class': 'p2h-sel' });
+    sel.appendChild(el('option', { value: '', text: 'Pick the store…' }));
+    var guess = matchStop(stops, p.store);
+    stops.forEach(function (s) {
+      var o = el('option', { value: s.id, text: s.label });
+      if (guess && guess.id === s.id) o.selected = true;
+      sel.appendChild(o);
+    });
+    card.appendChild(sel);
+    var card2 = el('div', { 'class': 'p2h-card' });
+    wrap.appendChild(card2);
+    card2.appendChild(el('h2', { text: 'Pounds' }));
+    var inputs = [];
+    if (!p.items.length) card2.appendChild(el('div', { 'class': 'p2h-err', text: 'I didn’t catch any amounts. Go back and try again.' }));
+    p.items.forEach(function (it) {
+      var q = el('input', { type: 'number', inputmode: 'numeric', min: '0', step: '1', value: String(it.qty) });
+      inputs.push({ cat: it.cat, input: q });
+      card2.appendChild(el('div', { style: 'margin:8px 0' }, [el('label', { text: it.cat.label }), q]));
+    });
+    if (p.unknown.length) card2.appendChild(el('div', { 'class': 'p2h-warn', text: 'I didn’t understand: ' + p.unknown.join('; ') }));
+    var out = el('div');
+    wrap.appendChild(out);
+    var saveBtn = el('button', { 'class': 'p2h-btn', text: 'Save this stop (not received)', onclick: function () {
+      if (!sel.value) { toast('Pick the store first.'); return; }
+      var vals = inputs.map(function (x) { return { cat: x.cat, qty: Math.round(Number(x.input.value) || 0) }; }).filter(function (x) { return x.qty > 0; });
+      if (!vals.length) { toast('There are no pounds to save.'); return; }
+      saveBtn.disabled = true; out.innerHTML = '';
+      saveStop(route, sel.value, vals).then(function (msg) {
+        out.appendChild(el('div', { 'class': 'p2h-ok', text: msg }));
+        out.appendChild(el('div', { 'class': 'p2h-note', text: 'Nothing was received. A person checks it and presses Receive in P2.' }));
+        out.appendChild(el('button', { 'class': 'p2h-btn', text: 'Next store', onclick: function () { screenStoreEntry(day, route); } }));
+        out.appendChild(el('button', { 'class': 'p2h-btn', style: 'background:#2f6f9e', text: 'Distribute to Lobby & Choice Pantry', onclick: screenDistribute }));
+        out.appendChild(el('button', { 'class': 'p2h-btn alt', text: 'Done', onclick: function () { screenStoresDone(route); } }));
+      }).catch(function (e) {
+        saveBtn.disabled = false;
+        out.appendChild(el('div', { 'class': 'p2h-err', text: e.message }));
+      });
+    } });
+    if (p.items.length) wrap.appendChild(saveBtn);
+    wrap.appendChild(el('button', { 'class': 'p2h-btn small alt', text: '← Try again', onclick: function () { screenStoreEntry(day, route); } }));
+  }
+
+  // Fill RequestedQuantity on the stop's form rows that match each category, then Save.
+  function saveStop(route, stopId, vals) {
+    var url = BASE + '/FoodRescue/' + route + '/FoodRescueAdd?routedetailid=' + stopId;
+    return getHtml(url).then(function (h) {
+      var dd = parse(h);
+      if (/already been entered/i.test(dd.body ? dd.body.textContent : h)) throw new Error('This store already has a pickup entered for this route. Check it in P2.');
+      var form = Array.prototype.filter.call(dd.querySelectorAll('form'), function (f) { return f.querySelector('[name$="RequestedQuantity"]'); })[0];
+      if (!form) throw new Error('I could not read this store’s form. Please enter it in P2.');
+      var qInputs = form.querySelectorAll('[name$="RequestedQuantity"]');
+      var missing = [];
+      vals.forEach(function (v) {
+        var hit = null;
+        Array.prototype.forEach.call(qInputs, function (q) {
+          var row = q.closest('tr') || q.parentNode;
+          var txt = (row.textContent || '').replace(/\s+/g, '');
+          if (!hit && txt.toLowerCase().indexOf(v.cat.ref.toLowerCase()) >= 0) hit = q;
+        });
+        if (hit) hit.value = String(v.qty); else missing.push(v.cat.label);
+      });
+      if (missing.length) throw new Error('This store has no line for: ' + missing.join(', ') + '. Nothing was saved. Please enter it in P2.');
+      var fields = formFields(form);
+      var btn = form.querySelector('[name="btnSave"]');
+      fields.push(['btnSave', btn ? (btn.value || 'Save') : 'Save']);
+      var action = new URL(form.getAttribute('action') || url, location.origin + url).href;
+      return postForm(action, fields);
+    }).then(function (r) {
+      var dd = parse(r.text);
+      var errs = Array.prototype.map.call(dd.querySelectorAll('.validation-summary-errors li, .field-validation-error'), function (x) { return x.textContent.trim(); }).filter(Boolean);
+      if (!r.ok || errs.length) throw new Error('P2 did not save it. ' + (errs.join(' ') || ('Status ' + r.status)));
+      return DEMO ? 'PREVIEW: nothing was saved in P2.' : 'Saved in P2.';
+    });
+  }
+
+  // ---------- Distribute: Lobby gets what he says, Choice Pantry gets the rest ----------
+  // Only saves the two Friday stop forms. Never Process Order or Confirm.
+  var LOBBY_STOP = { route: 5, id: 48 }, CP_STOP = { route: 5, id: 47 };
+  function fetchPage(url) {
+    guard(url);
+    return fetch(url, { credentials: 'same-origin' }).then(function (r) {
+      if (!r.ok) throw new Error('P2 said ' + r.status);
+      return r.text().then(function (t) { return { url: r.url || url, doc: parse(t), text: t }; });
+    });
+  }
+  // Read an issue form: each row's category ref, qty input and Limit.
+  function readIssueForm(stop) {
+    var url = BASE + '/FoodRescue/' + stop.route + '/FoodRescueAdd?routedetailid=' + stop.id;
+    return fetchPage(url).then(function (pg) {
+      var form = Array.prototype.filter.call(pg.doc.querySelectorAll('form'), function (f) { return f.querySelector('[name$="OrderedQuantity"]'); })[0];
+      if (!form) throw new Error('I could not read the ' + (stop === LOBBY_STOP ? 'Lobby' : 'Choice Pantry') + ' form. Please do it in P2.');
+      var limitCol = -1;
+      Array.prototype.forEach.call(form.querySelectorAll('th'), function (th, i) { if (/limit/i.test(th.textContent)) limitCol = i; });
+      var rows = Array.prototype.map.call(form.querySelectorAll('[name$="OrderedQuantity"]'), function (q) {
+        var tr = q.closest('tr'), txt = tr ? tr.textContent.replace(/\s+/g, '') : '';
+        var cat = null;
+        CATS.forEach(function (c) { if (!cat && txt.toLowerCase().indexOf(c.ref.toLowerCase()) >= 0) cat = c; });
+        var lim = NaN;
+        if (tr && limitCol >= 0 && tr.cells[limitCol]) lim = parseFloat(tr.cells[limitCol].textContent.replace(/[^\d.]/g, ''));
+        return { cat: cat, input: q, limit: lim };
+      });
+      return { url: pg.url, form: form, rows: rows };
+    });
+  }
+  function saveIssueForm(f) {
+    var fields = formFields(f.form);
+    var btn = f.form.querySelector('[name="btnSave"]');
+    fields.push(['btnSave', btn ? (btn.value || 'Save') : 'Save']);
+    return Promise.resolve().then(function () {
+      var action = new URL(f.form.getAttribute('action') || f.url, new URL(f.url, location.href)).href;
+      return postForm(action, fields);
+    }).then(function (r) {
+      var dd = parse(r.text);
+      var errs = Array.prototype.map.call(dd.querySelectorAll('.validation-summary-errors li, .field-validation-error'), function (x) { return x.textContent.trim(); }).filter(Boolean);
+      if (!r.ok || errs.length) throw new Error('P2 did not save it. ' + (errs.join(' ') || ('Status ' + r.status)));
+    });
+  }
+
+  function screenDistribute() {
+    wrap.innerHTML = '';
+    wrap.appendChild(header('Lobby & Choice Pantry'));
+    wrap.appendChild(el('div', { 'class': 'p2h-warn', text: 'Only after the stores are checked and received in P2.' }));
+    var box = el('div', { 'class': 'p2h-card' });
+    wrap.appendChild(box);
+    box.appendChild(el('h2', { text: 'What went to the Lobby?' }));
+    box.appendChild(el('div', { 'class': 'p2h-note', text: 'Example: 40 pounds produce, 20 pounds bread. Leave it empty if nothing went to the Lobby.' }));
+    var input = el('textarea', { rows: '3', style: 'flex:1', placeholder: 'Pounds for the Lobby' });
+    box.appendChild(el('div', { 'class': 'p2h-row' }, [input, micFor(input, function (t) { input.value = (input.value ? input.value + ' ' : '') + t; })]));
+    box.appendChild(el('div', { 'class': 'p2h-note', text: 'Everything else in the truck goes to the Choice Pantry.' }));
+    var out = el('div');
+    wrap.appendChild(el('button', { 'class': 'p2h-btn', text: 'Next: check it', onclick: function () { reviewDistribute(input.value, out); } }));
+    wrap.appendChild(out);
+    wrap.appendChild(el('button', { 'class': 'p2h-btn small alt', text: '← Back', onclick: function () { screenProgram(STORES); } }));
+  }
+
+  function reviewDistribute(said, out) {
+    out.innerHTML = '';
+    out.appendChild(el('div', { 'class': 'p2h-note', text: 'Reading what’s in the truck…' }));
+    var lobbyWant = parseStop('x ' + (said || '')).items;
+    Promise.all([readIssueForm(LOBBY_STOP), readIssueForm(CP_STOP)]).then(function (forms) {
+      var lobby = forms[0], cp = forms[1];
+      out.innerHTML = '';
+      var problems = [];
+      var plan = {}; // ref -> {label, limit, lobby, cp}
+      cp.rows.forEach(function (r) { if (r.cat) plan[r.cat.ref] = { label: r.cat.label, limit: r.limit, lobby: 0 }; });
+      lobbyWant.forEach(function (w) {
+        var p = plan[w.cat.ref];
+        if (!p) { problems.push('No ' + w.cat.label + ' in the truck.'); return; }
+        p.lobby += w.qty;
+      });
+      var card = el('div', { 'class': 'p2h-card' });
+      card.appendChild(el('h2', { text: 'Pounds' }));
+      var tbl = el('table', { style: 'width:100%;border-collapse:collapse;font-size:16px' });
+      tbl.appendChild(el('tr', {}, [el('th', { text: 'Item', style: 'text-align:left' }), el('th', { text: 'Truck' }), el('th', { text: 'Lobby' }), el('th', { text: 'Choice' })]));
+      Object.keys(plan).forEach(function (ref) {
+        var p = plan[ref];
+        if (isNaN(p.limit)) { problems.push('I could not read how much ' + p.label + ' is in the truck.'); return; }
+        if (p.lobby > p.limit) { problems.push('Lobby ' + p.label + ' (' + p.lobby + ') is more than the truck has (' + p.limit + ').'); }
+        p.cp = Math.max(0, Math.round(p.limit - p.lobby));
+        if (!p.limit && !p.lobby) return;
+        tbl.appendChild(el('tr', {}, [el('td', { text: p.label }), el('td', { text: String(p.limit), style: 'text-align:center' }),
+          el('td', { text: String(p.lobby), style: 'text-align:center' }), el('td', { text: String(p.cp), style: 'text-align:center' })]));
+      });
+      card.appendChild(tbl);
+      out.appendChild(card);
+      problems.forEach(function (t) { out.appendChild(el('div', { 'class': 'p2h-err', text: t })); });
+      if (problems.length) { out.appendChild(el('div', { 'class': 'p2h-note', text: 'Fix the Lobby pounds and tap Next again.' })); return; }
+      var btn = el('button', { 'class': 'p2h-btn', text: 'Save Lobby and Choice Pantry', onclick: function () {
+        btn.disabled = true;
+        lobby.rows.forEach(function (r) { r.input.value = r.cat && plan[r.cat.ref] && plan[r.cat.ref].lobby ? String(plan[r.cat.ref].lobby) : ''; });
+        cp.rows.forEach(function (r) { r.input.value = r.cat && plan[r.cat.ref] && plan[r.cat.ref].cp ? String(plan[r.cat.ref].cp) : ''; });
+        var anyLobby = lobbyWant.length > 0;
+        Promise.resolve().then(function () { return anyLobby ? saveIssueForm(lobby) : null; }).then(function () { return saveIssueForm(cp); }).then(function () {
+          out.appendChild(el('div', { 'class': 'p2h-ok', text: DEMO ? 'PREVIEW: nothing was saved in P2.' : 'Saved' + (anyLobby ? ' Lobby and' : '') + ' Choice Pantry.' }));
+          out.appendChild(el('div', { 'class': 'p2h-note', text: 'Nothing was processed or confirmed. A person checks the dates and finishes in P2.' }));
+          out.appendChild(el('button', { 'class': 'p2h-btn', text: 'Done', onclick: screenHome }));
+        }).catch(function (e) { btn.disabled = false; out.appendChild(el('div', { 'class': 'p2h-err', text: e.message })); });
+      } });
+      out.appendChild(btn);
+    }).catch(function (e) { out.innerHTML = ''; out.appendChild(el('div', { 'class': 'p2h-err', text: e.message })); });
+  }
+
+  function screenStoresDone(route) {
+    wrap.innerHTML = '';
+    wrap.appendChild(header('Stores done'));
+    wrap.appendChild(el('div', { 'class': 'p2h-ok', text: 'All stops are saved.' }));
+    wrap.appendChild(el('div', { 'class': 'p2h-card', text: 'Next: check each stop in P2 and press Receive. After that you can come back and tap Distribute, today or on Friday.' }));
+    wrap.appendChild(el('button', { 'class': 'p2h-btn', text: 'Open this route in P2', onclick: function () { go(BASE + '/FoodRescue/' + route + '/FoodRescueStopIndex'); } }));
+    wrap.appendChild(el('button', { 'class': 'p2h-btn alt', text: 'Home', onclick: screenHome }));
+  }
+
+  // ---------- Ask a question: read-only lookups (no prices) ----------
+  var inv = null, prodCat = null;
+  var STORAGE = [['Dry', /dry/i], ['Refrigerated', /refi?ri?g/i], ['Frozen', /frozen/i]];
+  function loadInventory(force) {
+    if (inv && !force) return Promise.resolve(inv);
+    var q = '?filterscount=0&groupscount=0&sortorder=asc&pagenum=0&pagesize=5000&recordstartindex=0&recordendindex=5000';
+    return Promise.all([
+      getJson(BASE + '/Inventory/GetIndexData_Active' + q),
+      prodCat ? Promise.resolve(null) : getJson(BASE + '/Product/GetIndexData_Active' + q).catch(function () { return null; })
+    ]).then(function (res) {
+      inv = rowsOf(res[0]);
+      if (res[1]) {
+        prodCat = {};
+        rowsOf(res[1]).forEach(function (r) {
+          var ref = r.ReferenceCode || r.ProductRef;
+          if (ref) prodCat[ref] = String(r['ProductCategoryId::ProductCategory.Name'] || r.ProductCategoryName || '');
+        });
+      }
+      return inv;
+    });
+  }
+  function storageOf(r) {
+    var s = r.ProductStorageName || '';
+    for (var i = 0; i < STORAGE.length; i++) if (STORAGE[i][1].test(s)) return STORAGE[i][0];
+    return s || 'Other';
+  }
+  // 14th Street areas (Karen): Mid Warehouse = walk-in, produce, freezer; Back Warehouse = BW holding; Racks; Pantry Week Holding.
+  function areaOf(r) {
+    var loc = (r.WarehouseLocationName || '').trim();
+    if (!/14th Street - Main/i.test(r.WarehouseName || '')) return '';
+    if (/^PW\b|pantry\s*week/i.test(loc)) return 'Pantry Week Holding';
+    if (/^BW\b|back/i.test(loc)) return 'Back Warehouse';
+    if (/walk|prod|freez|frz|cool/i.test(loc)) return 'Mid Warehouse';
+    if (/^\d+\s*[-.]/.test(loc)) return 'Racks';
+    return 'Other spots';
+  }
+  function num(n) { n = Number(n) || 0; return (Math.round(n * 10) / 10).toLocaleString(); }
+  // One inventory row as a small card: where it is and how much.
+  function invRow(r, showName) {
+    var uom = r.UnitOfMeasureName || '';
+    var lbs = /pound/i.test(uom);
+    var qty = lbs ? num(r.Quantity) + ' lbs' : num(r.Quantity) + ' ' + (uom || '') + ' · ' + num(r.Weight) + ' lbs';
+    var kids = [];
+    if (showName) kids.push(el('div', { style: 'font-weight:600', text: '(' + r.ProductRef + ') ' + (r.ProductName || '') }));
+    kids.push(el('div', { text: qty }));
+    kids.push(el('div', { style: 'font-size:15px;color:#4a5a48', text: (r.WarehouseName || '') + ' · ' + (r.WarehouseLocationName || '').trim() + (r.PalletRef ? ' · Pallet ' + r.PalletRef : '') }));
+    var flags = [];
+    if (r.PalletOnHold || r.LocationOnHold || r.ReceiptDetailOnHold) flags.push('ON HOLD');
+    if (r.ReceiptRef) flags.push('Receipt ' + r.ReceiptRef);
+    if (flags.length) kids.push(el('div', { style: 'font-size:14px;color:#777', text: flags.join(' · ') }));
+    return el('div', { 'class': 'p2h-line', style: 'display:block;padding:8px 0;border-bottom:1px solid #e3e8e0' }, kids);
+  }
+  function showRows(box, rows, opts) {
+    box.innerHTML = '';
+    if (!rows.length) { box.appendChild(el('div', { 'class': 'p2h-warn', text: 'Nothing found.' })); return; }
+    var groups = {}, order = [];
+    rows.forEach(function (r) {
+      var k = r.ProductRef || '?';
+      if (!groups[k]) { groups[k] = []; order.push(k); }
+      groups[k].push(r);
+    });
+    order.sort();
+    box.appendChild(el('div', { 'class': 'p2h-note', text: order.length + ' item(s), ' + rows.length + ' pallet(s)' }));
+    order.slice(0, 80).forEach(function (k) {
+      var g = groups[k], tq = 0, tw = 0;
+      g.forEach(function (r) { tq += Number(r.Quantity) || 0; tw += Number(r.Weight) || 0; });
+      var uom = g[0].UnitOfMeasureName || '';
+      var card = el('div', { 'class': 'p2h-card' });
+      card.appendChild(el('h2', { text: '(' + k + ') ' + (g[0].ProductName || '') }));
+      card.appendChild(el('div', { 'class': 'p2h-note', text: 'Total: ' + (/pound/i.test(uom) ? num(tq) + ' lbs' : num(tq) + ' ' + uom + ' · ' + num(tw) + ' lbs') +
+        (prodCat && prodCat[k] ? '  ·  Funding: ' + prodCat[k] : '') + '  ·  ' + storageOf(g[0]) }));
+      g.forEach(function (r) { card.appendChild(invRow(r, false)); });
+      box.appendChild(card);
+    });
+    if (order.length > 80) box.appendChild(el('div', { 'class': 'p2h-warn', text: 'Showing the first 80 items. Type more to narrow it down.' }));
+  }
+
+  function screenLookup() {
+    wrap.innerHTML = '';
+    wrap.appendChild(header('Ask a question'));
+    wrap.appendChild(el('p', { 'class': 'p2h-note', text: 'Look things up. Nothing here changes P2.' }));
+    wrap.appendChild(el('button', { 'class': 'p2h-btn', text: 'Find an item', onclick: screenFindItem }));
+    wrap.appendChild(el('button', { 'class': 'p2h-btn', text: 'What’s in a warehouse', onclick: screenByWarehouse }));
+    wrap.appendChild(el('button', { 'class': 'p2h-btn', text: 'Find a pallet', onclick: screenFindPallet }));
+    wrap.appendChild(el('button', { 'class': 'p2h-btn', text: 'Agency open orders', onclick: screenAgencyOrders }));
+    wrap.appendChild(el('button', { 'class': 'p2h-btn', text: 'Store pickup report (REFB)', onclick: screenPickupReport }));
+    wrap.appendChild(el('button', { 'class': 'p2h-btn alt', disabled: 'disabled', text: 'Item history (coming later)' }));
+    wrap.appendChild(el('button', { 'class': 'p2h-btn small alt', text: '← Back', onclick: screenHome }));
+  }
+  function lookupShell(title, build) {
+    wrap.innerHTML = '';
+    wrap.appendChild(header(title));
+    var top = el('div', { 'class': 'p2h-card' });
+    var out = el('div');
+    wrap.appendChild(top);
+    wrap.appendChild(el('button', { 'class': 'p2h-btn small alt', text: '← Back', onclick: screenLookup }));
+    wrap.appendChild(out);
+    top.appendChild(el('div', { 'class': 'p2h-note', text: 'Loading from P2…' }));
+    loadInventory().then(function () { top.innerHTML = ''; build(top, out); })
+      .catch(function (e) { top.innerHTML = ''; top.appendChild(el('div', { 'class': 'p2h-err', text: 'Could not load from P2: ' + e.message + '. Are you logged in?' })); });
+  }
+
+  function screenFindItem() {
+    lookupShell('Find an item', function (top, out) {
+      var input = el('input', { type: 'search', placeholder: 'Type or say an item, like eggs' });
+      top.appendChild(el('div', { 'class': 'p2h-row' }, [input, micFor(input)]));
+      var cats = {};
+      inv.forEach(function (r) { var c = prodCat && prodCat[r.ProductRef]; if (c) cats[c] = 1; });
+      var sel = el('select', { 'class': 'p2h-sel' });
+      sel.appendChild(el('option', { value: '', text: 'Any funding' }));
+      Object.keys(cats).sort().forEach(function (c) { sel.appendChild(el('option', { value: c, text: c })); });
+      if (Object.keys(cats).length) { top.appendChild(el('label', { text: 'Funding (product category)' })); top.appendChild(sel); }
+      function run() {
+        var words = input.value.toLowerCase().split(/\s+/).filter(Boolean);
+        if (!words.length && !sel.value) { out.innerHTML = ''; return; }
+        var rows = inv.filter(function (r) {
+          if (sel.value && (!prodCat || prodCat[r.ProductRef] !== sel.value)) return false;
+          var t = ((r.ProductRef || '') + ' ' + (r.ProductName || '')).toLowerCase();
+          return words.every(function (w) { return t.indexOf(w) >= 0; });
+        });
+        showRows(out, rows);
+      }
+      input.addEventListener('input', run);
+      sel.addEventListener('change', run);
+      input.focus();
+    });
+  }
+
+  function screenByWarehouse() {
+    lookupShell('What’s in a warehouse', function (top, out) {
+      var whs = {}, chosen = { wh: '', st: '', loc: '' };
+      inv.forEach(function (r) { whs[r.WarehouseName || '?'] = (whs[r.WarehouseName || '?'] || 0) + 1; });
+      var whSel = el('select', { 'class': 'p2h-sel' }), stSel = el('select', { 'class': 'p2h-sel' }), locSel = el('select', { 'class': 'p2h-sel' }), arSel = el('select', { 'class': 'p2h-sel' });
+      var arLabel = el('label', { text: 'Area at 14th Street' });
+      whSel.appendChild(el('option', { value: '', text: 'Any warehouse' }));
+      whSel.appendChild(el('option', { value: '__trucks', text: 'All trucks (left to bring back?)' }));
+      Object.keys(whs).sort().forEach(function (w) { whSel.appendChild(el('option', { value: w, text: w })); });
+      stSel.appendChild(el('option', { value: '', text: 'Any storage' }));
+      STORAGE.forEach(function (s) { stSel.appendChild(el('option', { value: s[0], text: s[0] })); });
+      top.appendChild(el('label', { text: 'Warehouse' })); top.appendChild(whSel);
+      top.appendChild(arLabel); top.appendChild(arSel);
+      top.appendChild(el('label', { text: 'Storage' })); top.appendChild(stSel);
+      top.appendChild(el('label', { text: 'Location (optional)' })); top.appendChild(locSel);
+      function whMatch(r) {
+        if (!whSel.value) return true;
+        if (whSel.value === '__trucks') return /truck/i.test(r.WarehouseName || '');
+        return r.WarehouseName === whSel.value;
+      }
+      function fillAreas() {
+        var is14 = /14th Street - Main/i.test(whSel.value);
+        arLabel.style.display = arSel.style.display = is14 ? '' : 'none';
+        arSel.innerHTML = '';
+        arSel.appendChild(el('option', { value: '', text: 'Any area' }));
+        ['Mid Warehouse', 'Back Warehouse', 'Racks', 'Pantry Week Holding', 'Other spots'].forEach(function (a) { arSel.appendChild(el('option', { value: a, text: a })); });
+      }
+      function fillLocs() {
+        var locs = {};
+        inv.forEach(function (r) {
+          if (!whMatch(r)) return;
+          if (arSel.value && areaOf(r) !== arSel.value) return;
+          if (stSel.value && storageOf(r) !== stSel.value) return;
+          locs[(r.WarehouseLocationName || '').trim()] = 1;
+        });
+        locSel.innerHTML = '';
+        locSel.appendChild(el('option', { value: '', text: 'Any location' }));
+        Object.keys(locs).sort().forEach(function (l) { if (l) locSel.appendChild(el('option', { value: l, text: l })); });
+      }
+      function run() {
+        if (!whSel.value && !stSel.value && !locSel.value) { out.innerHTML = ''; return; }
+        showRows(out, inv.filter(function (r) {
+          return whMatch(r) && (!arSel.value || areaOf(r) === arSel.value) && (!stSel.value || storageOf(r) === stSel.value) &&
+            (!locSel.value || (r.WarehouseLocationName || '').trim() === locSel.value);
+        }));
+      }
+      whSel.addEventListener('change', function () { arSel.value = ''; fillAreas(); fillLocs(); run(); });
+      arSel.addEventListener('change', function () { fillLocs(); run(); });
+      stSel.addEventListener('change', function () { fillLocs(); run(); });
+      locSel.addEventListener('change', run);
+      fillAreas(); fillLocs();
+    });
+  }
+
+  function screenFindPallet() {
+    lookupShell('Find a pallet', function (top, out) {
+      var input = el('input', { type: 'search', inputmode: 'numeric', placeholder: 'Pallet number' });
+      top.appendChild(el('div', { 'class': 'p2h-row' }, [input, micFor(input)]));
+      input.addEventListener('input', function () {
+        var v = input.value.replace(/\D/g, '');
+        if (!v) { out.innerHTML = ''; return; }
+        var exact = inv.filter(function (r) { return String(r.PalletRef) === v; });
+        showRows(out, exact.length ? exact : inv.filter(function (r) { return String(r.PalletRef || '').indexOf(v) >= 0; }));
+      });
+      input.focus();
+    });
+  }
+
+  function screenAgencyOrders() {
+    wrap.innerHTML = '';
+    wrap.appendChild(header('Agency open orders'));
+    var top = el('div', { 'class': 'p2h-card' }), out = el('div');
+    wrap.appendChild(top);
+    wrap.appendChild(el('button', { 'class': 'p2h-btn small alt', text: '← Back', onclick: screenLookup }));
+    wrap.appendChild(out);
+    top.appendChild(el('div', { 'class': 'p2h-note', text: 'Loading open orders…' }));
+    getJson(BASE + '/Order/GetIndexData_OpenOrders?filterscount=0&groupscount=0&sortorder=asc&pagenum=0&pagesize=2000&recordstartindex=0&recordendindex=2000').then(function (j) {
+      var orders = rowsOf(j);
+      top.innerHTML = '';
+      var input = el('input', { type: 'search', placeholder: 'Type or say the agency' });
+      top.appendChild(el('div', { 'class': 'p2h-row' }, [input, micFor(input)]));
+      top.appendChild(el('div', { 'class': 'p2h-note', text: orders.length + ' open orders in all. Leave it empty to see them all.' }));
+      function run() {
+        var words = input.value.toLowerCase().split(/\s+/).filter(Boolean);
+        var rows = orders.filter(function (o) {
+          var t = ((o.AgencyRef || '') + ' ' + (o.AgencyName || '') + ' ' + (o.ReferenceCode || '')).toLowerCase();
+          return words.every(function (w) { return t.indexOf(w) >= 0; });
+        });
+        out.innerHTML = '';
+        if (!rows.length) { out.appendChild(el('div', { 'class': 'p2h-warn', text: 'No open orders found.' })); return; }
+        rows.slice(0, 100).forEach(function (o) {
+          out.appendChild(el('div', { 'class': 'p2h-card' }, [
+            el('div', { style: 'font-weight:600', text: (o.AgencyDisp || o.AgencyName || '') }),
+            el('div', { text: 'Order ' + (o.ReferenceCode || '') + ' · ' + (o.SystemOrderStatusName || '') }),
+            el('div', { style: 'font-size:15px;color:#4a5a48', text: 'Pickup ' + p2When(o.PickupDeliveryDate) + ' · ' + num(o.TotalWeight) + ' lbs · ' + num(o.TotalCaseCount) + ' cases' + (o.PickupWarehouse ? ' · ' + o.PickupWarehouse : '') }),
+            el('button', { 'class': 'p2h-btn small alt', text: 'Open in P2', onclick: function () { go(BASE + '/Order/' + o.Id + '/Edit/'); } })
+          ]));
+        });
+      }
+      input.addEventListener('input', run);
+      run();
+    }).catch(function (e) { top.innerHTML = ''; top.appendChild(el('div', { 'class': 'p2h-err', text: 'Could not load orders: ' + e.message })); });
+  }
+  function p2When(v) {
+    var m = /Date\((\d+)\)/.exec(v || '');
+    if (!m) return v ? String(v).split('T')[0] : '?';
+    var d = new Date(Number(m[1]));
+    return (d.getMonth() + 1) + '/' + d.getDate() + '/' + d.getFullYear();
+  }
+
+  // ---------- Duplicate check before making a pre-receipt ----------
+  function findSimilar() {
+    var q = '?filterscount=0&groupscount=0&sortorder=desc&pagenum=0&pagesize=3000&recordstartindex=0&recordendindex=3000';
+    var want = new Date(state.date + 'T12:00:00').getTime();
+    var name = state.vendor.label.replace(/^\([^)]*\)\s*/, '').toLowerCase();
+    function match(r) {
+      var same = String(r.ContributorId) === String(state.vendor.id) ||
+        (name && (r.ContributorDisp || r.ContributorName || '').toLowerCase().indexOf(name) >= 0);
+      if (!same) return false;
+      if (state.orderNo && r.SourceReferenceNo && String(r.SourceReferenceNo).trim() === state.orderNo.trim()) return true;
+      var m = /Date\((\d+)\)/.exec(r.ExpectedDate || r.DonorInvoiceDate || '');
+      return m && Math.abs(Number(m[1]) - want) <= 7 * 864e5;
+    }
+    return Promise.all([
+      getJson(BASE + '/PreReceipt/GetIndexData_Active' + q).then(function (j) { return rowsOf(j).filter(match).map(function (r) { r._kind = 'Pre-receipt'; r._url = BASE + '/PreReceipt/' + r.Id + '/Edit/'; return r; }); }).catch(function () { return []; }),
+      getJson(BASE + '/Receipt/GetIndexData_Active' + q).then(function (j) { return rowsOf(j).filter(match).map(function (r) { r._kind = r.IsConfirmed ? 'Received (confirmed)' : 'Received'; r._url = BASE + '/Receipt/' + r.Id + '/Edit/'; return r; }); }).catch(function () { return []; })
+    ]).then(function (a) { return a[0].concat(a[1]); });
+  }
+  function showSimilar(box) {
+    box.appendChild(el('div', { 'class': 'p2h-note', text: 'Checking P2 for one that’s already there…' }));
+    findSimilar().then(function (hits) {
+      box.innerHTML = '';
+      if (!hits.length) { box.appendChild(el('div', { 'class': 'p2h-ok', text: 'No match in P2 for this ' + (state.kind === 'Donated' ? 'donor' : 'vendor') + ' near this date.' })); return; }
+      box.appendChild(el('div', { 'class': 'p2h-err', text: 'This might already be in P2. Check before making a new one:' }));
+      hits.slice(0, 6).forEach(function (r) {
+        box.appendChild(el('div', { 'class': 'p2h-card' }, [
+          el('div', { style: 'font-weight:600', text: r._kind + ' ' + (r.ReferenceCode || '') }),
+          el('div', { text: 'Date ' + p2When(r.ExpectedDate) + (r.SourceReferenceNo ? ' · Order # ' + r.SourceReferenceNo : '') }),
+          el('button', { 'class': 'p2h-btn small alt', text: 'Open it in P2', onclick: function () { go(r._url); } })
+        ]));
+      });
+    });
+  }
+
+  // ---------- Store pickup report in REFB's layout (read only) ----------
+  var RFB = [
+    ['800030', 'Beverage Assorted'], ['800040', 'Bakery'], ['800060', 'Mixed Assorted'], ['800065', 'Prepared/Perishable'],
+    ['800070', 'Dairy'], ['800075', 'Meat/Fish/Poultry'], ['800080', 'Non-Food'], ['800129', 'Produce Assorted']
+  ];
+  // Our categories -> REFB's (Karen's mapping).
+  function rfbOf(text) {
+    var t = String(text || '').toLowerCase();
+    if (/80003\d|beverage|drink|juice|soda|water/.test(t)) return '800030';
+    if (/non[\s-]*food/.test(t)) return '800080';
+    if (/non[\s-]*dairy|frozen|prepared|deli|800065/.test(t)) return '800065';
+    if (/non[\s-]*perish|mixed|800060/.test(t)) return '800060';
+    if (/bread|cake|pastr|bak|800040/.test(t)) return '800040';
+    if (/dairy|egg|milk|cheese|yogurt|800070/.test(t)) return '800070';
+    if (/meat|fish|poultry|chicken|beef|pork|800075/.test(t)) return '800075';
+    if (/produce|fruit|veg|800129/.test(t)) return '800129';
+    return '800060';
+  }
+  function isPickup(r) { return /^(FOODRESC|AGPCKUP)/i.test(r.ReferenceCode || '') || /pick\s*-?up|rescue/i.test(r.SystemEntryOriginName || ''); }
+  function whenMs(v) { var m = /Date\((-?\d+)\)/.exec(v || ''); return m ? Number(m[1]) : NaN; }
+  function isoDay(d) { d = new Date(d); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 10); }
+
+  function screenPickupReport() {
+    wrap.innerHTML = '';
+    wrap.appendChild(header('Store pickup report'));
+    wrap.appendChild(el('p', { 'class': 'p2h-note', text: 'Laid out like the REFB agency pickup page. Read only.' }));
+    var top = el('div', { 'class': 'p2h-card' }), out = el('div');
+    wrap.appendChild(top);
+    wrap.appendChild(el('button', { 'class': 'p2h-btn small alt', text: '\u2190 Back', onclick: screenLookup }));
+    wrap.appendChild(out);
+    top.appendChild(el('div', { 'class': 'p2h-note', text: 'Loading pickups from P2\u2026' }));
+    var q = '?filterscount=0&groupscount=0&sortorder=asc&pagenum=0&pagesize=5000&recordstartindex=0&recordendindex=5000';
+    Promise.all([
+      getJson(BASE + '/Receipt/GetIndexData_Active' + q).then(rowsOf),
+      getJson(BASE + '/Receipt/GetIndexData_Inactive' + q).then(rowsOf).catch(function () { return []; })
+    ]).then(function (a) {
+      var seen = {}, pick = a[0].concat(a[1]).filter(function (r) { if (seen[r.Id] || !isPickup(r)) return false; seen[r.Id] = 1; return true; });
+      top.innerHTML = '';
+      var mon = new Date(); mon.setDate(mon.getDate() - ((mon.getDay() + 6) % 7));
+      var from = el('input', { type: 'date', value: isoDay(mon) }), to = el('input', { type: 'date', value: isoDay(new Date(mon.getTime() + 6 * 864e5)) });
+      var agSel = el('select', { 'class': 'p2h-sel' }), stSel = el('select', { 'class': 'p2h-sel' });
+      var ags = {}, sts = {};
+      pick.forEach(function (r) { ags[agencyOf(r)] = 1; sts[r.ContributorDisp || r.ContributorName || '?'] = 1; });
+      agSel.appendChild(el('option', { value: '', text: 'Any agency' }));
+      Object.keys(ags).sort().forEach(function (x) { agSel.appendChild(el('option', { value: x, text: x })); });
+      stSel.appendChild(el('option', { value: '', text: 'Any store' }));
+      Object.keys(sts).sort().forEach(function (x) { stSel.appendChild(el('option', { value: x, text: x })); });
+      top.appendChild(el('div', { 'class': 'p2h-two' }, [el('div', {}, [el('label', { text: 'From' }), from]), el('div', {}, [el('label', { text: 'To' }), to])]));
+      top.appendChild(el('label', { text: 'Agency' })); top.appendChild(agSel);
+      top.appendChild(el('label', { text: 'Store' })); top.appendChild(stSel);
+      top.appendChild(el('button', { 'class': 'p2h-btn', text: 'Show pickups', onclick: function () {
+        var f = from.value ? new Date(from.value + 'T00:00:00').getTime() : -Infinity;
+        var t = to.value ? new Date(to.value + 'T23:59:59').getTime() : Infinity;
+        var rows = pick.filter(function (r) {
+          var w = whenMs(r.ExpectedDate || r.DonorInvoiceDate);
+          return (isNaN(w) || (w >= f && w <= t)) && (!agSel.value || agencyOf(r) === agSel.value) &&
+            (!stSel.value || (r.ContributorDisp || r.ContributorName || '?') === stSel.value);
+        }).sort(function (x, y) { return whenMs(x.ExpectedDate) - whenMs(y.ExpectedDate); });
+        showPickups(out, rows);
+      } }));
+    }).catch(function (e) { top.innerHTML = ''; top.appendChild(el('div', { 'class': 'p2h-err', text: 'Could not load pickups: ' + e.message })); });
+  }
+  function agencyOf(r) { return r.AgencyDisp || (/^AGPCKUP/i.test(r.ReferenceCode || '') ? 'Agency (unknown)' : 'Our own stores'); }
+
+  function showPickups(out, rows) {
+    out.innerHTML = '';
+    if (!rows.length) { out.appendChild(el('div', { 'class': 'p2h-warn', text: 'No pickups match.' })); return; }
+    if (rows.length > 60) { out.appendChild(el('div', { 'class': 'p2h-warn', text: rows.length + ' pickups. Showing the first 60. Narrow the dates, agency or store.' })); rows = rows.slice(0, 60); }
+    var tot = {}; RFB.forEach(function (c) { tot[c[0]] = 0; });
+    var totCard = el('div', { 'class': 'p2h-card' });
+    out.appendChild(totCard);
+    var note = el('div', { 'class': 'p2h-note', text: 'Loading ' + rows.length + ' pickup(s)\u2026' });
+    out.appendChild(note);
+    var cards = rows.map(function (r) { var c = el('div', { 'class': 'p2h-card' }); out.appendChild(c); return c; });
+    var i = 0;
+    function next() {
+      if (i >= rows.length) { note.remove(); drawTotals(); return; }
+      var r = rows[i], card = cards[i]; i++;
+      getJson(BASE + '/Receipt/' + r.Id + '/ReceiptDetail/GetIndexData?filterscount=0&groupscount=0&sortorder=asc&pagenum=0&pagesize=200&recordstartindex=0&recordendindex=200')
+        .then(function (j) { drawPickup(card, r, rowsOf(j)); }, function () { drawPickup(card, r, null); }).then(next);
+    }
+    function drawPickup(card, r, lines) {
+      var w = {}, tmp = {};
+      RFB.forEach(function (c) { w[c[0]] = 0; tmp[c[0]] = []; });
+      (lines || []).forEach(function (l) {
+        var k = rfbOf((l.ProductRef || '') + ' ' + (l.ProductName || l.ProductDisp || ''));
+        var lb = Number(l.ReceivedWeight || l.RequestedWeight || l.ReceivedQuantity || l.RequestedQuantity) || 0;
+        w[k] += lb; tot[k] += lb;
+        var t = l.Temperature != null ? l.Temperature : l.FoodTemperature;
+        if (t != null && t !== '' && tmp[k].indexOf(String(t)) < 0) tmp[k].push(String(t));
+      });
+      card.appendChild(el('h2', { text: (r.ContributorDisp || r.ContributorName || '?') }));
+      card.appendChild(el('div', { 'class': 'p2h-note', text: p2When(r.ExpectedDate) + ' \u00b7 ' + agencyOf(r) + ' \u00b7 ' + (r.ReferenceCode || '') }));
+      if (!lines) card.appendChild(el('div', { 'class': 'p2h-err', text: 'Could not read the items for this pickup.' }));
+      card.appendChild(rfbTable(w, tmp));
+    }
+    function drawTotals() {
+      totCard.appendChild(el('h2', { text: 'Totals for these ' + rows.length + ' pickup(s)' }));
+      totCard.appendChild(rfbTable(tot, null));
+    }
+    next();
+  }
+  function rfbTable(w, tmp) {
+    var tbl = el('table', { style: 'width:100%;border-collapse:collapse;font-size:15px' });
+    tbl.appendChild(el('tr', {}, [el('th', { text: 'Category', style: 'text-align:left' }), el('th', { text: 'Weight', style: 'text-align:right' })].concat(tmp ? [el('th', { text: 'Temp', style: 'text-align:right' })] : [])));
+    var sum = 0;
+    RFB.forEach(function (c) {
+      var v = Math.round(w[c[0]] || 0); sum += v;
+      tbl.appendChild(el('tr', { style: 'border-top:1px solid #e3e8e0' }, [
+        el('td', { text: '(' + c[0] + ') ' + c[1] }),
+        el('td', { text: v ? v.toLocaleString() : '', style: 'text-align:right' })
+      ].concat(tmp ? [el('td', { text: tmp[c[0]].join(', '), style: 'text-align:right' })] : [])));
+    });
+    tbl.appendChild(el('tr', { style: 'border-top:2px solid #b9c4b5;font-weight:600' }, [el('td', { text: 'Total' }), el('td', { text: sum.toLocaleString(), style: 'text-align:right' })].concat(tmp ? [el('td')] : [])));
+    return tbl;
+  }
+
+  function screenForm() {
+    wrap.innerHTML = '';
+    wrap.appendChild(header('New pre-receipt'));
+
+    // Vendor + order info
+    var card = el('div', { 'class': 'p2h-card' });
+    card.appendChild(el('h2', { text: '1. Order' }));
+    var who = state.kind === 'Donated' ? 'donor' : 'vendor';
+    card.appendChild(el('label', { text: 'Is this a purchase or a donation?' }));
+    card.appendChild(el('div', { 'class': 'p2h-two' }, ['Purchased', 'Donated'].map(function (k) {
+      return el('div', {}, [el('button', { type: 'button', 'class': 'p2h-btn small' + (state.kind === k ? '' : ' alt'), style: 'width:100%',
+        text: k === 'Purchased' ? 'Purchase' : 'Donation', onclick: function () {
+          if (state.kind !== k) { state.kind = k; state.vendor = null; screenForm(); }
+        } })]);
+    })));
+    card.appendChild(el('label', { text: who === 'donor' ? 'Donor' : 'Vendor' }));
+    var vp = picker('Type or say the ' + who, function () { return state.kind === 'Donated' ? donors : vendors; }, function (v) { state.vendor = v; });
+    if (state.vendor) vp.set(state.vendor.label);
+    card.appendChild(vp);
+
+    card.appendChild(el('label', { text: 'Date (used for invoice date and expected date)' }));
+    var dateIn = el('input', { type: 'date', value: state.date });
+    dateIn.addEventListener('change', function () { state.date = dateIn.value; });
+    card.appendChild(dateIn);
+
+    card.appendChild(el('label', { text: 'Vendor order number (optional)' }));
+    var ordIn = el('input', { type: 'text', value: state.orderNo, inputmode: 'text' });
+    ordIn.addEventListener('input', function () { state.orderNo = ordIn.value; });
+    card.appendChild(el('div', { 'class': 'p2h-row' }, [ordIn, micFor(ordIn)]));
+
+    card.appendChild(el('label', { text: 'Note (optional)' }));
+    var cIn = el('textarea', { rows: '2' }); cIn.value = state.comment;
+    cIn.addEventListener('input', function () { state.comment = cIn.value; });
+    card.appendChild(el('div', { 'class': 'p2h-row' }, [cIn, micFor(cIn)]));
+    wrap.appendChild(card);
+
+    // Line items
+    var lc = el('div', { 'class': 'p2h-card' });
+    lc.appendChild(el('h2', { text: '2. Items' }));
+    var linesBox = el('div');
+    function drawLines() {
+      linesBox.innerHTML = '';
+      if (!state.lines.length) linesBox.appendChild(el('p', { 'class': 'p2h-note', text: 'No items yet.' }));
+      state.lines.forEach(function (ln, i) {
+        linesBox.appendChild(el('div', { 'class': 'p2h-line' }, [
+          el('div', {}, [el('div', { text: ln.product.label }),
+            el('div', { 'class': 'p2h-note', text: ln.qty + ' × ' + (ln.cost === '' ? 'no cost' : money(ln.cost)) + ' · ' + ln.pallets + ' pallet(s)' + packText(ln, ' · ') })]),
+          el('button', { 'class': 'p2h-btn alt small', text: 'Remove', onclick: function () { state.lines.splice(i, 1); drawLines(); } })
+        ]));
+      });
+    }
+    drawLines();
+    lc.appendChild(linesBox);
+
+    var add = el('div', { 'class': 'p2h-card', style: 'background:#f7faf5' });
+    var funds = fundingList();
+    if (funds.length) {
+      add.appendChild(el('label', { text: 'Funding (shortens the product list)' }));
+      var fs = el('select', { 'class': 'p2h-sel' }, [el('option', { value: '', text: 'All products' })].concat(funds.map(function (f) {
+        var o = el('option', { value: f, text: f }); if (f === state.funding) o.selected = true; return o;
+      })));
+      fs.addEventListener('change', function () { state.funding = fs.value; pp.set(''); });
+      add.appendChild(fs);
+    }
+    add.appendChild(el('label', { text: 'Product' }));
+    var chosenProduct = null;
+    var pp = picker('Type or say the product', function () {
+      return state.funding ? products.filter(function (p) { return p.cat === state.funding; }) : products;
+    }, function (p) { chosenProduct = p; });
+    add.appendChild(pp);
+    var qty = el('input', { type: 'number', inputmode: 'decimal', min: '0', step: 'any' });
+    var cost = el('input', { type: 'number', inputmode: 'decimal', min: '0', step: 'any', placeholder: 'leave blank if unknown' });
+    var pal = el('input', { type: 'number', inputmode: 'numeric', min: '1', step: '1', value: '1' });
+    add.appendChild(el('div', { 'class': 'p2h-two' }, [
+      el('div', {}, [el('label', { text: 'Quantity' }), qty]),
+      el('div', {}, [el('label', { text: 'Cost each unit $' }), cost])
+    ]));
+    var perCase = el('input', { type: 'number', inputmode: 'numeric', min: '0', step: '1', placeholder: 'e.g. 12' });
+    var oz = el('input', { type: 'number', inputmode: 'decimal', min: '0', step: 'any', placeholder: 'e.g. 16' });
+    var caseNote = el('div', { 'class': 'p2h-note' });
+    function caseCalc() {
+      var n = parseFloat(perCase.value), o = parseFloat(oz.value);
+      caseNote.textContent = (n > 0 && o > 0) ? 'That is ' + round5(n * o / 16) + ' lb per case.' : '';
+    }
+    perCase.addEventListener('input', caseCalc); oz.addEventListener('input', caseCalc);
+    add.appendChild(el('div', { 'class': 'p2h-two' }, [
+      el('div', {}, [el('label', { text: 'Items per case' }), perCase]),
+      el('div', {}, [el('label', { text: 'Each item weighs (oz)' }), oz])
+    ]));
+    add.appendChild(caseNote);
+    add.appendChild(el('label', { text: 'Pallets' })); add.appendChild(pal);
+    var addMsg = el('div');
+    if (SR) {
+      add.appendChild(el('p', { 'class': 'p2h-note', text: 'Or tap the mic and say it all, like “green beans 40 at 12.50”.' }));
+      var allMic = micFor(null, function (t) {
+        var s = parseSpokenLine(t);
+        pp.set(s.words);
+        if (s.qty != null) qty.value = s.qty;
+        if (s.cost != null) cost.value = s.cost;
+        addMsg.innerHTML = ''; addMsg.appendChild(el('div', { 'class': 'p2h-note', text: 'Heard: “' + t + '”. Pick the product from the list.' }));
+      });
+      allMic.textContent = '🎤 Say the whole item'; allMic.style.width = '100%';
+      add.appendChild(allMic);
+    }
+    add.appendChild(addMsg);
+    add.appendChild(el('button', { 'class': 'p2h-btn', text: 'Add item', onclick: function () {
+      addMsg.innerHTML = '';
+      if (!chosenProduct) pp.nudge();
+      var q = parseFloat(qty.value), c = cost.value === '' ? '' : parseFloat(cost.value), p = parseInt(pal.value, 10) || 1;
+      var err = !chosenProduct ? 'Pick a product from the list.' : !(q > 0) ? 'Enter a quantity.' : (c !== '' && !(c >= 0)) ? 'Cost must be a number.' : '';
+      if (!err && state.lines.some(function (l) { return l.product.id === chosenProduct.id; }))
+        err = 'That product is already on this pre-receipt. P2 allows it only once. Remove it and add one line with the total.';
+      if (err) { addMsg.appendChild(el('div', { 'class': 'p2h-err', text: err })); return; }
+      var n = parseFloat(perCase.value), o = parseFloat(oz.value);
+      var line = { product: chosenProduct, qty: q, cost: c, pallets: p, perCase: n > 0 ? n : null, oz: o > 0 ? o : null };
+      // Does what they typed match how this product is set up in P2?
+      var dbW = unitWeightCache[chosenProduct.id], uom = (chosenProduct.uom || '').toLowerCase(), typedW = null;
+      if (line.oz && uom === 'each') typedW = line.oz / 16;
+      else if (line.oz && line.perCase && uom === 'case') typedW = line.perCase * line.oz / 16;
+      if (typedW && dbW && Math.abs(typedW - dbW) / dbW > 0.05) {
+        var unit = uom === 'each' ? 'each item' : 'a case';
+        var box = el('div', { 'class': 'p2h-warn' });
+        box.appendChild(el('div', { text: 'This doesn\u2019t match P2. In P2, ' + unit + ' of ' + chosenProduct.label.split('  ·  ')[0] +
+          ' weighs ' + round5(dbW) + ' lb' + (chosenProduct.pack ? ' (' + chosenProduct.pack + ')' : '') + '. You entered ' + round5(typedW) + ' lb.' }));
+        box.appendChild(el('div', { text: 'Pick one:', style: 'margin-top:6px;font-weight:600' }));
+        box.appendChild(el('button', { type: 'button', 'class': 'p2h-btn', text: 'Use P2\u2019s weight (' + round5(dbW) + ' lb)', onclick: function () {
+          line.perCase = null; line.oz = null; finish(line);
+        } }));
+        box.appendChild(el('button', { type: 'button', 'class': 'p2h-btn alt', text: 'It\u2019s a different item. Don\u2019t add it.', onclick: function () {
+          addMsg.innerHTML = '';
+          addMsg.appendChild(el('div', { 'class': 'p2h-err', text: 'Not added. Someone needs to make a new product in P2 for this size. Then add it here.' }));
+        } }));
+        addMsg.appendChild(box);
+        return;
+      }
+      finish(line);
+    } }));
+    function finish(line) {
+      addMsg.innerHTML = '';
+      state.lines.push(line);
+      pp.set(''); chosenProduct = null; qty.value = ''; cost.value = ''; pal.value = '1'; perCase.value = ''; oz.value = ''; caseCalc();
+      drawLines();
+    }
+
+    lc.appendChild(add);
+    wrap.appendChild(lc);
+
+    var msg = el('div');
+    wrap.appendChild(msg);
+    wrap.appendChild(el('button', { 'class': 'p2h-btn', text: 'Review', onclick: function () {
+      msg.innerHTML = '';
+      if (!state.vendor && vp.nudge()) { /* auto-picked */ }
+      if (!state.vendor) { msg.appendChild(el('div', { 'class': 'p2h-err', text: 'Pick the ' + (state.kind === 'Donated' ? 'donor' : 'vendor') + '. I moved you up to it.' })); return; }
+      var e = !state.vendor ? 'Pick a vendor from the list.' : !state.date ? 'Pick a date.' : !state.lines.length ? 'Add at least one item.' : '';
+      if (e) { msg.appendChild(el('div', { 'class': 'p2h-err', text: e })); return; }
+      screenReview();
+    } }));
+    wrap.appendChild(el('button', { 'class': 'p2h-btn alt', text: 'Back', onclick: screenHome }));
+  }
+
+  function screenReview() {
+    wrap.innerHTML = '';
+    wrap.appendChild(header('Check before sending'));
+    var c = el('div', { 'class': 'p2h-card' });
+    c.appendChild(el('div', {}, [el('b', { text: (state.kind === 'Donated' ? 'Donor: ' : 'Vendor: ') }), state.vendor.label]));
+    c.appendChild(el('div', {}, [el('b', { text: 'Date: ' }), p2Date(state.date).split(' ')[0]]));
+    if (state.orderNo) c.appendChild(el('div', {}, [el('b', { text: 'Order #: ' }), state.orderNo]));
+    if (state.comment) c.appendChild(el('div', {}, [el('b', { text: 'Note: ' }), state.comment]));
+    var total = 0, missing = 0;
+    state.lines.forEach(function (l) {
+      if (l.cost === '') missing++; else total += l.qty * l.cost;
+      c.appendChild(el('div', { 'class': 'p2h-line' }, [
+        el('div', { text: l.product.label + packText(l, ' · ') }),
+        el('div', { text: l.qty + ' × ' + (l.cost === '' ? '?' : money(l.cost)) })
+      ]));
+    });
+    c.appendChild(el('div', { 'class': 'p2h-line' }, [el('b', { text: 'Total' }), el('b', { text: money(total) })]));
+    wrap.appendChild(c);
+    if (missing) wrap.appendChild(el('div', { 'class': 'p2h-warn', text: missing + ' item(s) have no cost. They will be marked “PRICE NEEDED”.' }));
+    var simBox = el('div');
+    wrap.appendChild(simBox);
+    showSimilar(simBox);
+    wrap.appendChild(el('div', { 'class': 'p2h-warn', text: 'This makes an UNCONFIRMED pre-receipt in P2. Nothing is confirmed or received.' }));
+    var go = el('button', { 'class': 'p2h-btn', text: DEMO ? 'Try it (preview saves nothing)' : 'Create pre-receipt in P2' });
+    go.addEventListener('click', function () { go.disabled = true; screenSend(); });
+    wrap.appendChild(go);
+    wrap.appendChild(el('button', { 'class': 'p2h-btn alt', text: 'Go back and change', onclick: screenForm }));
+  }
+
+  function screenSend() {
+    wrap.innerHTML = '';
+    wrap.appendChild(header('Sending to P2'));
+    var log = el('div', { 'class': 'p2h-card p2h-log' });
+    wrap.appendChild(log);
+    function say(t, cls) { log.appendChild(el('div', { 'class': cls || '', text: t })); }
+    var newId = null, failed = [];
+
+    var priceNeeded = state.lines.some(function (l) { return l.cost === ''; });
+    var packs = state.lines.filter(function (l) { return l.perCase || l.oz; }).map(function (l) {
+      return l.product.label.replace(/^\(([^)]*)\).*/, '$1') + ' ' + packText(l, '').trim();
+    }).join('; ');
+    var comment = [state.comment, packs ? 'Packs: ' + packs + '.' : '', priceNeeded ? 'PRICE NEEDED - add cost before confirming.' : '', 'Entered with P2 Helper.']
+      .filter(Boolean).join(' ');
+
+    say('Creating the pre-receipt header…');
+    var ownerPath = (state.kind === 'Donated' ? '/FoodDonor/' : '/Vendor/') + state.vendor.id + '/PreReceipt/Add';
+    getHtml(BASE + ownerPath).then(function (h) {
+      var d = parse(h), form = d.querySelector('form[method="post"]') || d.forms[0];
+      if (!form || !form.querySelector('[name="ContributorId"]')) throw new Error('P2 did not show the new pre-receipt form.');
+      var f = formFields(form);
+      setField(f, 'SourceReferenceNo', state.orderNo);
+      if (state.kind === 'Purchased') {
+        setField(f, 'OriginationId', '3');    // Purchased
+        setField(f, 'DonationTypeId', '');    // vendors sometimes default to Locally Donated
+      } // Donations keep the donor's own defaults from P2.
+      setField(f, 'DonorInvoiceDate', p2Date(state.date));
+      setField(f, 'ExpectedDate', p2Date(state.date));
+      setField(f, 'Comment', comment);
+      setField(f, 'Approved', 'False');       // never approve
+      var action = form.getAttribute('action') || (BASE + ownerPath);
+      return postForm(new URL(action, location.href).href, f);
+    }).then(function (r) {
+      var m = (r.url || '').match(/PreReceipt\/(\d+)\//) || r.text.match(/\/primarius\/PreReceipt\/(\d+)\/Edit/) || r.text.match(/"Id"\s*:\s*(\d+)/);
+      if (!r.ok || !m || m[1] === '0') {
+        var d = parse(r.text), errs = Array.prototype.map.call(d.querySelectorAll('.validation-summary-errors li, .field-validation-error'), function (x) { return x.textContent.trim(); }).filter(Boolean);
+        throw new Error('P2 did not save the header. ' + (errs.join(' ') || ('Status ' + r.status)));
+      }
+      newId = m[1];
+      say('Header saved.', 'p2h-ok');
+      // Add lines one at a time.
+      return state.lines.reduce(function (p, ln, i) {
+        return p.then(function () { return addLine(newId, ln, i); });
+      }, Promise.resolve());
+    }).then(function () {
+      return verify(newId);
+    }).catch(function (e) {
+      say(e.message, 'p2h-err');
+      if (newId) say('The header was made. Check it in P2 before doing anything else.', 'p2h-warn');
+    }).then(function () {
+      if (newId && !DEMO) {
+        wrap.appendChild(el('a', { 'class': 'p2h-btn', style: 'text-align:center;text-decoration:none', href: BASE + '/PreReceipt/' + newId + '/Edit/', text: 'Open it in P2 to check' }));
+      }
+      wrap.appendChild(el('button', { 'class': 'p2h-btn alt', text: 'Start another', onclick: function () {
+        state = { kind: 'Purchased', vendor: null, date: today(), orderNo: '', comment: '', funding: '', lines: [] }; screenForm();
+      } }));
+    });
+
+    function addLine(id, ln, i) {
+      say('Adding ' + (i + 1) + ' of ' + state.lines.length + ': ' + ln.product.label + '…');
+      return Promise.all([getHtml(BASE + '/PreReceipt/' + id + '/PreReceiptDetail/Add'), unitWeight(ln.product.id)]).then(function (res) {
+        var d = parse(res[0]), w = res[1], form = d.querySelector('form') ;
+        if (!form) throw new Error('P2 did not show the line item form.');
+        var f = formFields(form);
+        setField(f, 'ProductId', ln.product.id);
+        var fa = d.getElementById('FaProductCategoryId');
+        if (fa && state.kind === 'Purchased') { // donations keep P2's own default
+          var purch = Array.prototype.filter.call(fa.options, function (o) { return /purchased/i.test(o.text); })[0];
+          if (purch) setField(f, 'FaProductCategoryId', purch.value);
+        }
+        setField(f, 'RequestedQuantity', ln.qty);
+        var given = (ln.perCase && ln.oz) ? ln.perCase * ln.oz / 16 : 0;
+        if (!w && given) w = given;
+        else if (w && given && Math.abs(w - given) / given > 0.1)
+          say('Check ' + ln.product.label + ': P2 says ' + round5(w) + ' lb each, but the case details work out to ' + round5(given) + ' lb. I used P2\u2019s weight.', 'p2h-warn');
+        setField(f, 'RequestedWeight', round5(ln.qty * w));
+        setField(f, 'Pallets', ln.pallets);
+        if (ln.cost !== '') {
+          setField(f, 'InboundCost', round5(ln.cost));
+          setField(f, 'OutboundPrice', round5(ln.cost));
+        }
+        var action = form.getAttribute('action') || (BASE + '/PreReceipt/' + id + '/PreReceiptDetail/Add');
+        return postForm(new URL(action, location.href).href, f).then(function (r) {
+          var dd = parse(r.text);
+          var errs = Array.prototype.map.call(dd.querySelectorAll('.validation-summary-errors li, .field-validation-error'), function (x) { return x.textContent.trim(); }).filter(Boolean);
+          if (!r.ok || errs.length || /"Success"\s*:\s*false/i.test(r.text)) {
+            failed.push(ln.product.label);
+            say('Could not add ' + ln.product.label + '. ' + (errs.join(' ') || ('Status ' + r.status)), 'p2h-err');
+          } else if (!w) {
+            say('Added, but P2 has no unit weight for this product. Check the weight in P2.', 'p2h-warn');
+          }
+        });
+      });
+    }
+
+    function verify(id) {
+      return getJson(BASE + '/PreReceipt/' + id + '/PreReceiptDetail/GetIndexData?filterscount=0&groupscount=0&sortorder=asc&pagenum=0&pagesize=200&recordstartindex=0&recordendindex=200')
+        .then(function (j) {
+          var n = rowsOf(j).length;
+          var want = state.lines.length - failed.length;
+          if (n === state.lines.length) say('Done. All ' + n + ' items are on the pre-receipt.', 'p2h-ok');
+          else say('P2 shows ' + n + ' item(s); expected ' + want + '. Please check in P2.', 'p2h-warn');
+        }).catch(function () { say('Saved. I could not double-check the item count, so please check in P2.', 'p2h-warn'); })
+        .then(function () {
+          if (DEMO) say('PREVIEW: nothing was saved in P2. To make a real one, open P2 and tap the green P2 Helper button.', 'p2h-err');
+          else say('Nothing was confirmed. A person must check it and finish in P2.', 'p2h-note');
+        });
+    }
+  }
+
+  var launcher = null, loaded = false;
+  if (LAUNCHER) {
+    launcher = el('button', { id: 'p2h-launch', text: 'P2 Helper (beta)', onclick: function () {
+      launcher.style.display = 'none'; root.style.display = 'block';
+      if (!loaded) { loaded = true; screenLoading(); }
+    } });
+    launcher.setAttribute('style', 'position:fixed;right:14px;bottom:14px;z-index:2147482999;background:#5a9e2f;color:#fff;border:0;border-radius:30px;padding:14px 20px;font:600 18px system-ui,sans-serif;box-shadow:0 2px 8px rgba(0,0,0,.3)');
+    document.body.appendChild(launcher);
+  } else {
+    screenLoading();
+  }
+})();
