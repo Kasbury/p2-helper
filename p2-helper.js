@@ -327,26 +327,50 @@
   var P2H_VERSION = '1.0';
   var LOGO_KEY = 'p2h_logo';
   function getLogo() { try { return localStorage.getItem(LOGO_KEY) || ''; } catch (e) { return ''; } }
+  function saveLogoFrom(src) {
+    var img = new Image();
+    img.onload = function () {
+      var w = Math.min(640, img.width), h = Math.round(img.height * w / img.width);
+      var c = document.createElement('canvas'); c.width = w; c.height = h;
+      var x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, w, h); x.drawImage(img, 0, 0, w, h);
+      try { localStorage.setItem(LOGO_KEY, c.toDataURL('image/jpeg', 0.88)); toast('Logo saved on this device.'); }
+      catch (e) { toast('Could not save the logo here.'); }
+      screenHome();
+    };
+    img.onerror = function () { toast('That isn’t a picture. Copy the logo again and paste.'); };
+    img.src = src;
+  }
+  function readFileLogo(file) {
+    var rd = new FileReader();
+    rd.onload = function () { saveLogoFrom(rd.result); };
+    rd.readAsDataURL(file);
+  }
+  // Logo screen: paste the copied logo (from the setup page), or pick a picture file.
   function pickLogo() {
-    var f = el('input', { type: 'file', accept: 'image/*' });
-    f.addEventListener('change', function () {
-      var file = f.files && f.files[0]; if (!file) return;
-      var rd = new FileReader();
-      rd.onload = function () {
-        var img = new Image();
-        img.onload = function () {
-          var w = Math.min(640, img.width), h = Math.round(img.height * w / img.width);
-          var c = document.createElement('canvas'); c.width = w; c.height = h;
-          var x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, w, h); x.drawImage(img, 0, 0, w, h);
-          try { localStorage.setItem(LOGO_KEY, c.toDataURL('image/jpeg', 0.88)); toast('Logo saved on this device.'); }
-          catch (e) { toast('Could not save the logo here.'); }
-          screenHome();
-        };
-        img.src = rd.result;
-      };
-      rd.readAsDataURL(file);
+    wrap.innerHTML = '';
+    wrap.appendChild(header('Your logo'));
+    wrap.appendChild(el('p', { 'class': 'p2h-note', text: 'On the setup page, tap Copy logo. Then press and hold the box below and tap Paste.' }));
+    var box = el('textarea', { placeholder: 'Paste the logo here', style: 'width:100%;height:90px;font-size:16px;box-sizing:border-box;border:2px dashed #5a9e32;border-radius:10px;padding:10px' });
+    function tryText() {
+      var v = (box.value || '').trim();
+      if (/^data:image\//.test(v)) saveLogoFrom(v);
+      else if (v) toast('That isn’t the logo. Tap Copy logo on the setup page, then paste.');
+    }
+    box.addEventListener('paste', function (e) {
+      var items = (e.clipboardData && e.clipboardData.files) || [];
+      if (items.length && /^image\//.test(items[0].type)) { e.preventDefault(); readFileLogo(items[0]); return; }
+      setTimeout(tryText, 50);
     });
-    f.click();
+    wrap.appendChild(box);
+    wrap.appendChild(el('button', { 'class': 'p2h-btn', text: 'Save logo', onclick: tryText }));
+    wrap.appendChild(el('button', { 'class': 'p2h-btn alt', text: 'Or pick a picture file', onclick: function () {
+      var f = el('input', { type: 'file', accept: 'image/*' });
+      f.addEventListener('change', function () { if (f.files && f.files[0]) readFileLogo(f.files[0]); });
+      f.click();
+    } }));
+    if (getLogo()) wrap.appendChild(el('button', { 'class': 'p2h-btn small alt', text: 'Remove logo', onclick: function () {
+      try { localStorage.removeItem(LOGO_KEY); } catch (e) {} screenHome(); } }));
+    wrap.appendChild(el('button', { 'class': 'p2h-btn small alt', text: '← Back', onclick: screenHome }));
   }
   function header(title) {
     if (DEMO) title = title + ' (preview)';
