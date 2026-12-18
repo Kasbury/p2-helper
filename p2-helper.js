@@ -31,7 +31,7 @@
     var now = Date.now();
     if (/Agency\/GetIndexData_Active/.test(url)) return reply(JSON.stringify({ Data: [
       ['NPN', 'Non-Profit Network'], ['NPNCUNA', 'CUNA (NPN)'], ['NPNMOC', 'Moss Oak Commons'], ['PA05', 'Ink People (NPN)'], ['PA10', 'Humboldt Soups On (NPN)'],
-      ['NPNSARMY', 'Salvation Army NPN'], ['NPNTemplate', 'NPN Site'], ['PA14', 'Jefferson'], ['UPA19', 'St. Vincent de Paul']
+      ['NPNSARMY', 'Salvation Army NPN'], ['NPNTemplate', 'NPN Site'], ['PA14', 'Jefferson'], ['UPA19', 'St. Vincent de Paul'], ['MEV', 'DHHS Mobile Engagement Vehicle'], ['EFR', 'FFP Emergency Food Response'], ['CP', 'Eureka Choice Pantry'], ['Lobby', 'Lobby'], ['BP', 'Backpacks'], ['MPP-WC', 'MPP Willow Creek'], ['SBBEka', 'SBB-Eureka']
     ].map(function (r, i) { return { Id: 300 + i, ReferenceCode: r[0], Name: r[1] }; }) }));
     if (/Agency\/\d+\/Order\/Add/.test(url)) return reply('<form method="post" action="/primarius/Agency/301/Order/Add"><input name="PickupDeliveryDate" value=""><input name="Notes" value=""></form>');
     if (/Order\/\d+\/OrderDetail\/Add/.test(url)) return reply('<form method="post" action="/primarius/Order/77/OrderDetail/Add"><input name="ProductId"><input name="Quantity" value="0"><input name="Price" value="0.00"><input name="ServiceFee" value="0.00"></form>');
@@ -343,7 +343,7 @@
   document.body.appendChild(root);
 
   // Logo: each site/phone adds its own. Saved on this device only (no logo is in the public code).
-  var P2H_VERSION = '1.5';
+  var P2H_VERSION = '1.6';
   var LOGO_KEY = 'p2h_logo';
   function getLogo() { try { return localStorage.getItem(LOGO_KEY) || ''; } catch (e) { return ''; } }
   function saveLogoFrom(src) {
@@ -443,9 +443,7 @@
     { key: 'cnp', name: 'Child Nutrition (CNP)', sub: 'Backpack and summer. Pick from: CNP',
       url: BASE + '/Order/',
       tips: ['Backpack and summer are done the same way.', 'Always pick from the CNP warehouse at 14th Street.'] },
-    { key: 'other', name: 'Others', sub: 'Everything else',
-      url: BASE + '/Order/',
-      tips: ['Add a new order for the agency.', 'A person releases, picks and confirms it later.'] }
+    { key: 'other', name: 'Others', sub: 'Every other agency', others: true }
   ];
   var SENIOR = PROGRAMS.filter(function (p) { return p.key === 'senior'; })[0];
   var OROWHEAT_URL = BASE + '/RetailPickupMobile/PickupRouteIndex/';
@@ -505,6 +503,7 @@
     if (p.route) { screenProgram(p); return; }
     if (p.sites) { screenSites(p); return; }
     if (p.npn) { screenNpnAgency(); return; }
+    if (p.others) { screenOtherAgency(); return; }
     var url = p.url || (DEMO ? null : findMenuLink(p.menu));
     if (url) go(url);
     else toast('In P2, tap Internal Programs, then Mobile Pantry.');
@@ -842,6 +841,89 @@
         });
       });
     }
+  }
+
+
+  // ---------- Others: any agency not covered by the other buttons ----------
+  // Starts an UNCONFIRMED order with today's date, then opens it in P2 to add items.
+  function isOtherAgency(a) {
+    var ref = String(a.ReferenceCode || ''), name = String(a.Name || '');
+    if (/template/i.test(ref + ' ' + name)) return false;
+    if (/^(MPP|CSFP|SBB|HBD)/i.test(ref)) return false;      // mobile pantry + senior sites
+    if (isNpnAgency(a) || /^NPN$/i.test(ref)) return false;   // Nonprofit Network
+    if (/^U?PA/i.test(ref) || /^UP#/i.test(ref) || /^PN$/i.test(ref)) return false; // Pantry Network
+    if (/^SHB$/i.test(ref)) return false; // Senior & Homebound (senior parent)
+    return true;
+  }
+  function screenOtherAgency() {
+    wrap.innerHTML = '';
+    wrap.appendChild(header('Other orders'));
+    var q = el('input', { type: 'search', placeholder: 'Type to find the agency' });
+    wrap.appendChild(q);
+    var box = el('div', {}, [el('p', { 'class': 'p2h-note', text: 'Loading agencies…' })]);
+    wrap.appendChild(box);
+    wrap.appendChild(el('button', { 'class': 'p2h-btn small alt', text: '← Back', onclick: screenOrders }));
+    var rows = [];
+    function draw() {
+      var t = q.value.trim().toLowerCase();
+      box.innerHTML = '';
+      rows.filter(function (a) { return !t || (a.Name + ' ' + a.ReferenceCode).toLowerCase().indexOf(t) >= 0; }).forEach(function (a) {
+        box.appendChild(el('button', { 'class': 'p2h-btn alt', onclick: function () { screenOtherStart(a); } },
+          [el('div', { text: a.Name }), el('div', { style: 'font-size:14px;font-weight:400;opacity:.75', text: a.ReferenceCode })]));
+      });
+    }
+    q.addEventListener('input', draw);
+    getJson(BASE + '/Agency/GetIndexData_Active' + LIST_Q).then(function (j) {
+      rows = rowsOf(j).filter(isOtherAgency).sort(function (a, b) { return String(a.Name).localeCompare(String(b.Name)); });
+      if (!rows.length) { box.innerHTML = ''; box.appendChild(el('div', { 'class': 'p2h-warn', text: 'No agencies found.' })); return; }
+      draw();
+    }).catch(function () {
+      box.innerHTML = '';
+      box.appendChild(el('div', { 'class': 'p2h-err', text: 'Could not load the agencies. Are you logged in to P2?' }));
+    });
+  }
+  function screenOtherStart(a) {
+    wrap.innerHTML = '';
+    wrap.appendChild(header(a.Name));
+    var card = el('div', { 'class': 'p2h-card' });
+    var date = el('input', { type: 'date', value: today() });
+    card.appendChild(el('label', { text: 'Pickup date' }));
+    card.appendChild(date);
+    var cm = el('textarea', { rows: '2', placeholder: 'Comment (optional)' });
+    card.appendChild(el('label', { text: 'Comment' }));
+    card.appendChild(cm);
+    wrap.appendChild(card);
+    wrap.appendChild(el('div', { 'class': 'p2h-warn', text: 'This starts an UNCONFIRMED order in P2 and opens it so you can add items.' }));
+    var log = el('div');
+    var goBtn = el('button', { 'class': 'p2h-btn', text: DEMO ? 'Try it (preview saves nothing)' : 'Start order and open it' });
+    goBtn.addEventListener('click', function () {
+      goBtn.disabled = true;
+      log.innerHTML = '';
+      log.appendChild(el('p', { 'class': 'p2h-note', text: 'Starting the order…' }));
+      var addPath = '/Agency/' + a.Id + '/Order/Add';
+      getHtml(BASE + addPath).then(function (h) {
+        var form = parse(h).querySelector('form');
+        if (!form || !form.querySelector('[name="PickupDeliveryDate"]')) throw new Error('P2 did not show the new order form.');
+        var f = formFields(form);
+        setField(f, 'PickupDeliveryDate', p2Date(date.value || today()));
+        setField(f, 'Notes', [cm.value.trim(), 'Entered with P2 Helper.'].filter(Boolean).join(' '));
+        return postForm(new URL(form.getAttribute('action') || (BASE + addPath), location.href).href, f);
+      }).then(function (r) {
+        var m = (r.url || '').match(/Order\/(\d+)\//) || r.text.match(/\/primarius\/Order\/(\d+)\/Edit/);
+        if (!r.ok || !m || m[1] === '0') throw new Error('P2 did not save the order. ' + (formErrors(r.text).join(' ') || ('Status ' + r.status)));
+        log.innerHTML = '';
+        log.appendChild(el('div', { 'class': 'p2h-ok', text: 'Order started. Opening it in P2. Add the items under Line Items.' }));
+        if (DEMO) { log.appendChild(el('div', { 'class': 'p2h-err', text: 'PREVIEW: nothing was saved in P2.' })); return; }
+        location.href = BASE + '/Order/' + m[1] + '/Edit/';
+      }).catch(function (e) {
+        goBtn.disabled = false;
+        log.innerHTML = '';
+        log.appendChild(el('div', { 'class': 'p2h-err', text: e.message }));
+      });
+    });
+    wrap.appendChild(goBtn);
+    wrap.appendChild(log);
+    wrap.appendChild(el('button', { 'class': 'p2h-btn small alt', text: '← Back', onclick: screenOtherAgency }));
   }
 
   // ---------- Store receiving: say or type a stop, fill the Food Rescue stop form ----------
