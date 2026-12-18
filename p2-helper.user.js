@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         P2 Helper (beta)
 // @namespace    p2-helper
-// @version      1.6
+// @version      1.7
 // @description  Simple phone form for vendor pre-receipts in P2. Never confirms anything.
 // @match        https://foodforpeople.primarius.app/primarius/*
 // @grant        none
@@ -353,7 +353,7 @@ window.P2H_LAUNCHER = true;
   document.body.appendChild(root);
 
   // Logo: each site/phone adds its own. Saved on this device only (no logo is in the public code).
-  var P2H_VERSION = '1.6';
+  var P2H_VERSION = '1.7';
   var LOGO_KEY = 'p2h_logo';
   function getLogo() { try { return localStorage.getItem(LOGO_KEY) || ''; } catch (e) { return ''; } }
   function saveLogoFrom(src) {
@@ -431,7 +431,7 @@ window.P2H_LAUNCHER = true;
     wrap.appendChild(header('P2 Helper (beta)'));
     wrap.appendChild(el('p', { 'class': 'p2h-note', text: 'This helper never confirms anything. You check and finish in P2.' }));
     wrap.appendChild(el('button', { 'class': 'p2h-btn', text: 'New pre-receipt', onclick: screenForm }));
-    wrap.appendChild(el('button', { 'class': 'p2h-btn', text: 'Orders / Usages', onclick: screenOrders }));
+    wrap.appendChild(el('button', { 'class': 'p2h-btn', text: 'Orders / Usages', onclick: function () { orderDate = null; screenOrderWhen(); } }));
     wrap.appendChild(el('button', { 'class': 'p2h-btn', text: 'Store receiving', onclick: screenStoreChoice }));
     wrap.appendChild(el('button', { 'class': 'p2h-btn', text: 'Food boxes', onclick: function () { toast('Opening Food Boxes. Tap “Add New Food Box”.'); go(BASE + '/FoodBoxOrder/Index'); } }));
     wrap.appendChild(el('button', { 'class': 'p2h-btn', text: 'Ask a question', onclick: screenLookup }));
@@ -477,9 +477,35 @@ window.P2H_LAUNCHER = true;
     tips: ['Pick the route for the day of the pickup.', 'Enter each store stop. Leave it for a person to check.'] };
   var ROUTES = [['Monday', 1], ['Tuesday', 2], ['Wednesday', 3], ['Thursday', 4], ['Friday', 5]];
 
-  function screenOrders() {
+  // First question for every order: today, or an earlier (backdated) date?
+  var orderDate = null;
+  function orderDateNote() {
+    return orderDate && orderDate !== today() ? el('div', { 'class': 'p2h-warn', text: 'Backdated order: use ' + niceDate(orderDate) + ' as the pickup date in P2.' }) : null;
+  }
+  function niceDate(iso) { var p = iso.split('-'); return p[1] + '/' + p[2] + '/' + p[0]; }
+  function screenOrderWhen() {
     wrap.innerHTML = '';
     wrap.appendChild(header('Orders / Usages'));
+    wrap.appendChild(el('p', { 'class': 'p2h-note', text: 'Is this order for today, or does it need to be backdated?' }));
+    wrap.appendChild(el('button', { 'class': 'p2h-btn', text: 'Today', onclick: function () { orderDate = today(); screenOrders(); } }));
+    var card = el('div', { 'class': 'p2h-card' });
+    var d = el('input', { type: 'date', max: today() });
+    card.appendChild(el('label', { text: 'Backdate to' }));
+    card.appendChild(d);
+    card.appendChild(el('button', { 'class': 'p2h-btn alt', text: 'Use this date', onclick: function () {
+      if (!d.value) { toast('Pick the date first.'); return; }
+      orderDate = d.value; screenOrders();
+    } }));
+    wrap.appendChild(card);
+    wrap.appendChild(el('button', { 'class': 'p2h-btn small alt', text: '← Back', onclick: screenHome }));
+  }
+
+  function screenOrders() {
+    if (!orderDate) { screenOrderWhen(); return; }
+    wrap.innerHTML = '';
+    wrap.appendChild(header('Orders / Usages'));
+    wrap.appendChild(el('div', { 'class': 'p2h-note', text: 'Pickup date: ' + niceDate(orderDate) + (orderDate === today() ? ' (today)' : ' (backdated)') }));
+    wrap.appendChild(el('button', { 'class': 'p2h-btn small alt', text: 'Change date', onclick: screenOrderWhen }));
     wrap.appendChild(el('p', { 'class': 'p2h-note', text: 'Which program is this for?' }));
     PROGRAMS.forEach(function (p) {
       var b = el('button', { 'class': 'p2h-btn alt', onclick: function () { openProgram(p); } }, [
@@ -515,6 +541,7 @@ window.P2H_LAUNCHER = true;
     if (p.npn) { screenNpnAgency(); return; }
     if (p.others) { screenOtherAgency(); return; }
     var url = p.url || (DEMO ? null : findMenuLink(p.menu));
+    if (url && orderDate && orderDate !== today()) { screenProgram(p); return; } // show the backdate reminder first
     if (url) go(url);
     else toast('In P2, tap Internal Programs, then Mobile Pantry.');
   }
@@ -527,6 +554,7 @@ window.P2H_LAUNCHER = true;
     var card = el('div', { 'class': 'p2h-card' });
     p.tips.forEach(function (t) { card.appendChild(el('p', { style: 'margin:6px 0', text: '• ' + t })); });
     wrap.appendChild(card);
+    wrap.appendChild(orderDateNote() || el('span'));
     wrap.appendChild(el('p', { 'class': 'p2h-note', text: p.sites === 'senior' ? 'Which location?' : 'Which site?' }));
     var box = el('div', {}, [el('p', { 'class': 'p2h-note', text: 'Loading sites…' })]);
     wrap.appendChild(box);
@@ -586,6 +614,7 @@ window.P2H_LAUNCHER = true;
   function screenSeniorPlace(place, list) {
     wrap.innerHTML = '';
     wrap.appendChild(header('Senior: ' + place));
+    wrap.appendChild(orderDateNote() || el('span'));
     wrap.appendChild(el('p', { 'class': 'p2h-note', text: 'Do each program here one at a time.' }));
     list.forEach(function (r) {
       var k = seniorKind(r);
@@ -601,6 +630,7 @@ window.P2H_LAUNCHER = true;
     var card = el('div', { 'class': 'p2h-card' });
     p.tips.forEach(function (t) { card.appendChild(el('p', { style: 'margin:6px 0', text: '• ' + t })); });
     wrap.appendChild(card);
+    if (!p.route && orderDateNote()) wrap.appendChild(orderDateNote());
     if (p.route) {
       var dow = new Date().getDay(); // 1 = Monday
       wrap.appendChild(el('p', { 'class': 'p2h-note', text: 'Which day’s route?' }));
@@ -644,7 +674,7 @@ window.P2H_LAUNCHER = true;
       if (!rows.length) { box.appendChild(el('div', { 'class': 'p2h-warn', text: 'No Nonprofit Network agencies found.' })); return; }
       rows.forEach(function (a) {
         box.appendChild(el('button', { 'class': 'p2h-btn alt', onclick: function () {
-          npn = { agency: a, date: today(), comment: '', lines: {}, extra: [] };
+          npn = { agency: a, date: orderDate || today(), comment: '', lines: {}, extra: [] };
           screenNpnOrder();
         } }, [el('div', { text: a.Name }), el('div', { style: 'font-size:14px;font-weight:400;opacity:.75', text: a.ReferenceCode })]));
       });
@@ -896,7 +926,7 @@ window.P2H_LAUNCHER = true;
     wrap.innerHTML = '';
     wrap.appendChild(header(a.Name));
     var card = el('div', { 'class': 'p2h-card' });
-    var date = el('input', { type: 'date', value: today() });
+    var date = el('input', { type: 'date', value: orderDate || today() });
     card.appendChild(el('label', { text: 'Pickup date' }));
     card.appendChild(date);
     var cm = el('textarea', { rows: '2', placeholder: 'Comment (optional)' });
