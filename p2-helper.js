@@ -31,7 +31,7 @@
     var now = Date.now();
     if (/Agency\/GetIndexData_Active/.test(url)) return reply(JSON.stringify({ Data: [
       ['NPN', 'Non-Profit Network'], ['NPNCUNA', 'CUNA (NPN)'], ['NPNMOC', 'Moss Oak Commons'], ['PA05', 'Ink People (NPN)'], ['PA10', 'Humboldt Soups On (NPN)'],
-      ['NPNSARMY', 'Salvation Army NPN'], ['NPNTemplate', 'NPN Site'], ['PA14', 'Jefferson'], ['UPA19', 'St. Vincent de Paul']
+      ['NPNSARMY', 'Salvation Army NPN'], ['NPNTemplate', 'NPN Site'], ['PA14', 'Jefferson'], ['UPA19', 'St. Vincent de Paul'], ['MEV', 'DHHS Mobile Engagement Vehicle'], ['EFR', 'FFP Emergency Food Response'], ['CP', 'Eureka Choice Pantry'], ['Lobby', 'Lobby'], ['BP', 'Backpacks'], ['MPP-WC', 'MPP Willow Creek'], ['SBBEka', 'SBB-Eureka']
     ].map(function (r, i) { return { Id: 300 + i, ReferenceCode: r[0], Name: r[1] }; }) }));
     if (/Agency\/\d+\/Order\/Add/.test(url)) return reply('<form method="post" action="/primarius/Agency/301/Order/Add"><input name="PickupDeliveryDate" value=""><input name="Notes" value=""></form>');
     if (/Order\/\d+\/OrderDetail\/Add/.test(url)) return reply('<form method="post" action="/primarius/Order/77/OrderDetail/Add"><input name="ProductId"><input name="Quantity" value="0"><input name="Price" value="0.00"><input name="ServiceFee" value="0.00"></form>');
@@ -343,7 +343,7 @@
   document.body.appendChild(root);
 
   // Logo: each site/phone adds its own. Saved on this device only (no logo is in the public code).
-  var P2H_VERSION = '1.5';
+  var P2H_VERSION = '1.8';
   var LOGO_KEY = 'p2h_logo';
   function getLogo() { try { return localStorage.getItem(LOGO_KEY) || ''; } catch (e) { return ''; } }
   function saveLogoFrom(src) {
@@ -421,7 +421,7 @@
     wrap.appendChild(header('P2 Helper (beta)'));
     wrap.appendChild(el('p', { 'class': 'p2h-note', text: 'This helper never confirms anything. You check and finish in P2.' }));
     wrap.appendChild(el('button', { 'class': 'p2h-btn', text: 'New pre-receipt', onclick: screenForm }));
-    wrap.appendChild(el('button', { 'class': 'p2h-btn', text: 'Orders / Usages', onclick: screenOrders }));
+    wrap.appendChild(el('button', { 'class': 'p2h-btn', text: 'Orders / Usages', onclick: function () { orderDate = null; screenOrderWhen(); } }));
     wrap.appendChild(el('button', { 'class': 'p2h-btn', text: 'Store receiving', onclick: screenStoreChoice }));
     wrap.appendChild(el('button', { 'class': 'p2h-btn', text: 'Food boxes', onclick: function () { toast('Opening Food Boxes. Tap “Add New Food Box”.'); go(BASE + '/FoodBoxOrder/Index'); } }));
     wrap.appendChild(el('button', { 'class': 'p2h-btn', text: 'Ask a question', onclick: screenLookup }));
@@ -443,9 +443,7 @@
     { key: 'cnp', name: 'Child Nutrition (CNP)', sub: 'Backpack and summer. Pick from: CNP',
       url: BASE + '/Order/',
       tips: ['Backpack and summer are done the same way.', 'Always pick from the CNP warehouse at 14th Street.'] },
-    { key: 'other', name: 'Others', sub: 'Everything else',
-      url: BASE + '/Order/',
-      tips: ['Add a new order for the agency.', 'A person releases, picks and confirms it later.'] }
+    { key: 'other', name: 'Others', sub: 'Every other agency', others: true }
   ];
   var SENIOR = PROGRAMS.filter(function (p) { return p.key === 'senior'; })[0];
   var OROWHEAT_URL = BASE + '/RetailPickupMobile/PickupRouteIndex/';
@@ -458,9 +456,9 @@
       el('div', { text: 'Food rescue' }),
       el('div', { style: 'font-size:14px;font-weight:400;opacity:.85', text: 'Our store pickups, by day route' })
     ]));
-    wrap.appendChild(el('button', { 'class': 'p2h-btn', onclick: function () { go(OROWHEAT_URL); } }, [
+    wrap.appendChild(el('button', { 'class': 'p2h-btn', onclick: function () { oro = { date: null, bread: '', cakes: '' }; screenOroWhen(); } }, [
       el('div', { text: 'Orowheat (Bimbo) bread' }),
-      el('div', { style: 'font-size:14px;font-weight:400;opacity:.85', text: 'Opens P2. Log in to 14th Street - Main, pick the “Orowheat ONLY” route' })
+      el('div', { style: 'font-size:14px;font-weight:400;opacity:.85', text: 'Bread and cakes & pastries, into 14th Street stock' })
     ]));
     wrap.appendChild(el('p', { 'class': 'p2h-note', text: 'Nothing gets confirmed here. You check and finish in P2.' }));
     wrap.appendChild(el('button', { 'class': 'p2h-btn small alt', text: '← Back', onclick: screenHome }));
@@ -469,9 +467,35 @@
     tips: ['Pick the route for the day of the pickup.', 'Enter each store stop. Leave it for a person to check.'] };
   var ROUTES = [['Monday', 1], ['Tuesday', 2], ['Wednesday', 3], ['Thursday', 4], ['Friday', 5]];
 
-  function screenOrders() {
+  // First question for every order: today, or an earlier (backdated) date?
+  var orderDate = null;
+  function orderDateNote() {
+    return orderDate && orderDate !== today() ? el('div', { 'class': 'p2h-warn', text: 'Backdated order: use ' + niceDate(orderDate) + ' as the pickup date in P2.' }) : null;
+  }
+  function niceDate(iso) { var p = iso.split('-'); return p[1] + '/' + p[2] + '/' + p[0]; }
+  function screenOrderWhen() {
     wrap.innerHTML = '';
     wrap.appendChild(header('Orders / Usages'));
+    wrap.appendChild(el('p', { 'class': 'p2h-note', text: 'Is this order for today, or does it need to be backdated?' }));
+    wrap.appendChild(el('button', { 'class': 'p2h-btn', text: 'Today', onclick: function () { orderDate = today(); screenOrders(); } }));
+    var card = el('div', { 'class': 'p2h-card' });
+    var d = el('input', { type: 'date', max: today() });
+    card.appendChild(el('label', { text: 'Backdate to' }));
+    card.appendChild(d);
+    card.appendChild(el('button', { 'class': 'p2h-btn alt', text: 'Use this date', onclick: function () {
+      if (!d.value) { toast('Pick the date first.'); return; }
+      orderDate = d.value; screenOrders();
+    } }));
+    wrap.appendChild(card);
+    wrap.appendChild(el('button', { 'class': 'p2h-btn small alt', text: '← Back', onclick: screenHome }));
+  }
+
+  function screenOrders() {
+    if (!orderDate) { screenOrderWhen(); return; }
+    wrap.innerHTML = '';
+    wrap.appendChild(header('Orders / Usages'));
+    wrap.appendChild(el('div', { 'class': 'p2h-note', text: 'Pickup date: ' + niceDate(orderDate) + (orderDate === today() ? ' (today)' : ' (backdated)') }));
+    wrap.appendChild(el('button', { 'class': 'p2h-btn small alt', text: 'Change date', onclick: screenOrderWhen }));
     wrap.appendChild(el('p', { 'class': 'p2h-note', text: 'Which program is this for?' }));
     PROGRAMS.forEach(function (p) {
       var b = el('button', { 'class': 'p2h-btn alt', onclick: function () { openProgram(p); } }, [
@@ -505,7 +529,9 @@
     if (p.route) { screenProgram(p); return; }
     if (p.sites) { screenSites(p); return; }
     if (p.npn) { screenNpnAgency(); return; }
+    if (p.others) { screenOtherAgency(); return; }
     var url = p.url || (DEMO ? null : findMenuLink(p.menu));
+    if (url && orderDate && orderDate !== today()) { screenProgram(p); return; } // show the backdate reminder first
     if (url) go(url);
     else toast('In P2, tap Internal Programs, then Mobile Pantry.');
   }
@@ -518,6 +544,7 @@
     var card = el('div', { 'class': 'p2h-card' });
     p.tips.forEach(function (t) { card.appendChild(el('p', { style: 'margin:6px 0', text: '• ' + t })); });
     wrap.appendChild(card);
+    wrap.appendChild(orderDateNote() || el('span'));
     wrap.appendChild(el('p', { 'class': 'p2h-note', text: p.sites === 'senior' ? 'Which location?' : 'Which site?' }));
     var box = el('div', {}, [el('p', { 'class': 'p2h-note', text: 'Loading sites…' })]);
     wrap.appendChild(box);
@@ -577,6 +604,7 @@
   function screenSeniorPlace(place, list) {
     wrap.innerHTML = '';
     wrap.appendChild(header('Senior: ' + place));
+    wrap.appendChild(orderDateNote() || el('span'));
     wrap.appendChild(el('p', { 'class': 'p2h-note', text: 'Do each program here one at a time.' }));
     list.forEach(function (r) {
       var k = seniorKind(r);
@@ -592,6 +620,7 @@
     var card = el('div', { 'class': 'p2h-card' });
     p.tips.forEach(function (t) { card.appendChild(el('p', { style: 'margin:6px 0', text: '• ' + t })); });
     wrap.appendChild(card);
+    if (!p.route && orderDateNote()) wrap.appendChild(orderDateNote());
     if (p.route) {
       var dow = new Date().getDay(); // 1 = Monday
       wrap.appendChild(el('p', { 'class': 'p2h-note', text: 'Which day’s route?' }));
@@ -635,7 +664,7 @@
       if (!rows.length) { box.appendChild(el('div', { 'class': 'p2h-warn', text: 'No Nonprofit Network agencies found.' })); return; }
       rows.forEach(function (a) {
         box.appendChild(el('button', { 'class': 'p2h-btn alt', onclick: function () {
-          npn = { agency: a, date: today(), comment: '', lines: {}, extra: [] };
+          npn = { agency: a, date: orderDate || today(), comment: '', lines: {}, extra: [] };
           screenNpnOrder();
         } }, [el('div', { text: a.Name }), el('div', { style: 'font-size:14px;font-weight:400;opacity:.75', text: a.ReferenceCode })]));
       });
@@ -842,6 +871,203 @@
         });
       });
     }
+  }
+
+
+  // ---------- Others: any agency not covered by the other buttons ----------
+  // Starts an UNCONFIRMED order with today's date, then opens it in P2 to add items.
+  function isOtherAgency(a) {
+    var ref = String(a.ReferenceCode || ''), name = String(a.Name || '');
+    if (/template/i.test(ref + ' ' + name)) return false;
+    if (/^(MPP|CSFP|SBB|HBD)/i.test(ref)) return false;      // mobile pantry + senior sites
+    if (isNpnAgency(a) || /^NPN$/i.test(ref)) return false;   // Nonprofit Network
+    if (/^U?PA/i.test(ref) || /^UP#/i.test(ref) || /^PN$/i.test(ref)) return false; // Pantry Network
+    if (/^SHB$/i.test(ref)) return false; // Senior & Homebound (senior parent)
+    return true;
+  }
+  function screenOtherAgency() {
+    wrap.innerHTML = '';
+    wrap.appendChild(header('Other orders'));
+    var q = el('input', { type: 'search', placeholder: 'Type to find the agency' });
+    wrap.appendChild(q);
+    var box = el('div', {}, [el('p', { 'class': 'p2h-note', text: 'Loading agencies…' })]);
+    wrap.appendChild(box);
+    wrap.appendChild(el('button', { 'class': 'p2h-btn small alt', text: '← Back', onclick: screenOrders }));
+    var rows = [];
+    function draw() {
+      var t = q.value.trim().toLowerCase();
+      box.innerHTML = '';
+      rows.filter(function (a) { return !t || (a.Name + ' ' + a.ReferenceCode).toLowerCase().indexOf(t) >= 0; }).forEach(function (a) {
+        box.appendChild(el('button', { 'class': 'p2h-btn alt', onclick: function () { screenOtherStart(a); } },
+          [el('div', { text: a.Name }), el('div', { style: 'font-size:14px;font-weight:400;opacity:.75', text: a.ReferenceCode })]));
+      });
+    }
+    q.addEventListener('input', draw);
+    getJson(BASE + '/Agency/GetIndexData_Active' + LIST_Q).then(function (j) {
+      rows = rowsOf(j).filter(isOtherAgency).sort(function (a, b) { return String(a.Name).localeCompare(String(b.Name)); });
+      if (!rows.length) { box.innerHTML = ''; box.appendChild(el('div', { 'class': 'p2h-warn', text: 'No agencies found.' })); return; }
+      draw();
+    }).catch(function () {
+      box.innerHTML = '';
+      box.appendChild(el('div', { 'class': 'p2h-err', text: 'Could not load the agencies. Are you logged in to P2?' }));
+    });
+  }
+  function screenOtherStart(a) {
+    wrap.innerHTML = '';
+    wrap.appendChild(header(a.Name));
+    var card = el('div', { 'class': 'p2h-card' });
+    var date = el('input', { type: 'date', value: orderDate || today() });
+    card.appendChild(el('label', { text: 'Pickup date' }));
+    card.appendChild(date);
+    var cm = el('textarea', { rows: '2', placeholder: 'Comment (optional)' });
+    card.appendChild(el('label', { text: 'Comment' }));
+    card.appendChild(cm);
+    wrap.appendChild(card);
+    wrap.appendChild(el('div', { 'class': 'p2h-warn', text: 'This starts an UNCONFIRMED order in P2 and opens it so you can add items.' }));
+    var log = el('div');
+    var goBtn = el('button', { 'class': 'p2h-btn', text: DEMO ? 'Try it (preview saves nothing)' : 'Start order and open it' });
+    goBtn.addEventListener('click', function () {
+      goBtn.disabled = true;
+      log.innerHTML = '';
+      log.appendChild(el('p', { 'class': 'p2h-note', text: 'Starting the order…' }));
+      var addPath = '/Agency/' + a.Id + '/Order/Add';
+      getHtml(BASE + addPath).then(function (h) {
+        var form = parse(h).querySelector('form');
+        if (!form || !form.querySelector('[name="PickupDeliveryDate"]')) throw new Error('P2 did not show the new order form.');
+        var f = formFields(form);
+        setField(f, 'PickupDeliveryDate', p2Date(date.value || today()));
+        setField(f, 'Notes', [cm.value.trim(), 'Entered with P2 Helper.'].filter(Boolean).join(' '));
+        return postForm(new URL(form.getAttribute('action') || (BASE + addPath), location.href).href, f);
+      }).then(function (r) {
+        var m = (r.url || '').match(/Order\/(\d+)\//) || r.text.match(/\/primarius\/Order\/(\d+)\/Edit/);
+        if (!r.ok || !m || m[1] === '0') throw new Error('P2 did not save the order. ' + (formErrors(r.text).join(' ') || ('Status ' + r.status)));
+        log.innerHTML = '';
+        log.appendChild(el('div', { 'class': 'p2h-ok', text: 'Order started. Opening it in P2. Add the items under Line Items.' }));
+        if (DEMO) { log.appendChild(el('div', { 'class': 'p2h-err', text: 'PREVIEW: nothing was saved in P2.' })); return; }
+        location.href = BASE + '/Order/' + m[1] + '/Edit/';
+      }).catch(function (e) {
+        goBtn.disabled = false;
+        log.innerHTML = '';
+        log.appendChild(el('div', { 'class': 'p2h-err', text: e.message }));
+      });
+    });
+    wrap.appendChild(goBtn);
+    wrap.appendChild(log);
+    wrap.appendChild(el('button', { 'class': 'p2h-btn small alt', text: '← Back', onclick: screenOtherAgency }));
+  }
+
+
+  // ---------- Orowheat (Bimbo) retail pickup ----------
+  // Only bread and cakes & pastries. The helper opens P2's own entry page with the
+  // pounds filled in; a person checks it and taps Save there. Never receives.
+  var oro = null;
+  var ORO_ITEMS = [['bread', 1649, 'LDBread', 'Bread & baked goods'], ['cakes', 1650, 'LDCakes', 'Cakes & pastries']];
+  function screenOroWhen() {
+    wrap.innerHTML = '';
+    wrap.appendChild(header('Orowheat pickup'));
+    wrap.appendChild(el('p', { 'class': 'p2h-note', text: 'Is this pickup from today, or does it need to be backdated?' }));
+    wrap.appendChild(el('button', { 'class': 'p2h-btn', text: 'Today', onclick: function () { oro.date = today(); screenOroForm(); } }));
+    var card = el('div', { 'class': 'p2h-card' });
+    var d = el('input', { type: 'date', max: today() });
+    card.appendChild(el('label', { text: 'Backdate to' }));
+    card.appendChild(d);
+    card.appendChild(el('button', { 'class': 'p2h-btn alt', text: 'Use this date', onclick: function () {
+      if (!d.value) { toast('Pick the date first.'); return; }
+      oro.date = d.value; screenOroForm();
+    } }));
+    wrap.appendChild(card);
+    wrap.appendChild(el('button', { 'class': 'p2h-btn small alt', text: '← Back', onclick: screenStoreChoice }));
+  }
+  function screenOroForm() {
+    wrap.innerHTML = '';
+    wrap.appendChild(header('Orowheat pickup'));
+    wrap.appendChild(el('div', { 'class': 'p2h-note', text: 'Pickup date: ' + niceDate(oro.date) + (oro.date === today() ? ' (today)' : ' (backdated)') }));
+    var card = el('div', { 'class': 'p2h-card' });
+    card.appendChild(el('p', { 'class': 'p2h-note', text: 'Pounds' }));
+    ORO_ITEMS.forEach(function (it) {
+      var inp = el('input', { type: 'number', inputmode: 'decimal', min: '0', placeholder: '0', style: 'width:110px', value: oro[it[0]] });
+      inp.addEventListener('input', function () { oro[it[0]] = inp.value; });
+      card.appendChild(el('div', { 'class': 'p2h-line', style: 'align-items:center' }, [el('div', { style: 'font-weight:600', text: it[3] }), inp]));
+    });
+    wrap.appendChild(card);
+    wrap.appendChild(el('button', { 'class': 'p2h-btn', text: 'Review', onclick: function () {
+      if (!(parseFloat(oro.bread) > 0) && !(parseFloat(oro.cakes) > 0)) { toast('Enter the pounds first.'); return; }
+      screenOroReview();
+    } }));
+    wrap.appendChild(el('button', { 'class': 'p2h-btn small alt', text: '← Back', onclick: screenOroWhen }));
+  }
+  function screenOroReview() {
+    wrap.innerHTML = '';
+    wrap.appendChild(header('Check the Orowheat pickup'));
+    var card = el('div', { 'class': 'p2h-card' });
+    card.appendChild(el('div', { 'class': 'p2h-note', text: 'Pickup ' + niceDate(oro.date) + ' · Bimbo Bakeries (Orowheat) · 14th Street' }));
+    ORO_ITEMS.forEach(function (it) {
+      var v = parseFloat(oro[it[0]]) || 0;
+      if (v > 0) card.appendChild(el('div', { 'class': 'p2h-line' }, [el('span', { text: it[3] }), el('b', { text: v + ' lbs' })]));
+    });
+    wrap.appendChild(card);
+    if (oro.date !== today()) wrap.appendChild(el('div', { 'class': 'p2h-warn', text: 'Backdated: P2’s entry page has no date box. After saving, set the dates to ' + niceDate(oro.date) + ' on the pre-receipt.' }));
+    wrap.appendChild(el('div', { 'class': 'p2h-warn', text: 'You must be logged in to 14th Street - Main. P2 opens with the pounds filled in. Check them, then tap Save in P2. Nothing is received.' }));
+    var b = el('button', { 'class': 'p2h-btn', text: DEMO ? 'Open P2 (preview shows a sample)' : 'Open P2 with this filled in' });
+    b.addEventListener('click', function () { b.disabled = true; openOroInP2(); });
+    wrap.appendChild(b);
+    wrap.appendChild(el('button', { 'class': 'p2h-btn alt', text: 'Go back and change', onclick: screenOroForm }));
+  }
+  // Find the Orowheat route's entry page (falls back to the known route 8, stop 46).
+  function findOroAddUrl() {
+    return getJson(BASE + '/RetailPickupMobile/GetIndexData_Active' + LIST_Q).then(function (j) {
+      var r = rowsOf(j).filter(function (x) { return /orowheat/i.test(x.Name || ''); })[0];
+      var rid = r ? r.Id : 8;
+      return getHtml(BASE + '/RetailPickupMobile/' + rid + '/PickupDonorIndex').then(function (h) {
+        var m = h.match(/RetailPickupMobile\/(\d+)\/Add\?routedetailid=(\d+)/i);
+        return m ? BASE + '/RetailPickupMobile/' + m[1] + '/Add?routedetailid=' + m[2] : BASE + '/RetailPickupMobile/' + rid + '/Add?routedetailid=46';
+      });
+    }).catch(function () { return BASE + '/RetailPickupMobile/8/Add?routedetailid=46'; });
+  }
+  function openOroInP2() {
+    var bar = el('div', { style: 'display:flex;gap:8px;align-items:center;padding:8px 10px;background:#5a9e2f;color:#fff;font:600 15px system-ui,sans-serif' });
+    var msg = el('div', { style: 'flex:1', text: 'Opening P2…' });
+    var close = el('button', { style: 'background:#fff;color:#3f7d1c;border:0;border-radius:8px;padding:8px 12px;font-weight:600', text: 'Close' });
+    bar.appendChild(msg); bar.appendChild(close);
+    var shell = el('div', { id: 'p2h-frame', style: 'position:fixed;inset:0;z-index:2147483002;background:#fff;display:flex;flex-direction:column' }, [bar]);
+    close.addEventListener('click', function () { shell.remove(); screenStoreChoice(); });
+    document.body.appendChild(shell);
+    if (DEMO) {
+      msg.textContent = 'PREVIEW: real P2 would open here with these pounds filled in.';
+      var box = el('div', { style: 'padding:16px;font:16px system-ui,sans-serif' });
+      ORO_ITEMS.forEach(function (it) { box.appendChild(el('p', { text: '(' + it[2] + ') ' + it[3] + ': Qty ' + (parseFloat(oro[it[0]]) || 0) })); });
+      box.appendChild(el('p', { text: 'Then the person checks it and taps Save.' }));
+      shell.appendChild(box);
+      return;
+    }
+    findOroAddUrl().then(function (url) {
+      var fr = el('iframe', { src: url, style: 'flex:1;border:0;width:100%' });
+      shell.appendChild(fr);
+      var filled = false;
+      fr.addEventListener('load', function () {
+        var doc; try { doc = fr.contentDocument; } catch (e) { doc = null; }
+        if (!doc) { msg.textContent = 'P2 opened. Enter the pounds, then tap Save.'; return; }
+        if (filled) { msg.textContent = 'Saved page shown. Check it, then tap Close.' + (oro.date !== today() ? ' Set the dates to ' + niceDate(oro.date) + '.' : ''); return; }
+        var w = fr.contentWindow, n = 0;
+        ORO_ITEMS.forEach(function (it) {
+          var v = parseFloat(oro[it[0]]) || 0;
+          var pid = Array.prototype.filter.call(doc.querySelectorAll('[name$="ProductId"]'), function (x) { return String(x.value) === String(it[1]); })[0];
+          if (!pid) return;
+          var row = pid.parentElement;
+          while (row && row.querySelectorAll('[name$="ProductId"]').length < 2 && !row.querySelector('[name$="ReceivedQuantity"]')) row = row.parentElement;
+          var q = row && row.querySelector('[name$="ReceivedQuantity"]');
+          if (!q) return;
+          q.value = v;
+          ['input', 'change', 'keyup', 'blur'].forEach(function (ev) { q.dispatchEvent(new w.Event(ev, { bubbles: true })); });
+          if (w.jQuery) w.jQuery(q).trigger('change');
+          var uw = row.querySelector('[name$="UnitWeight"]'), rw = row.querySelector('[name$="ReceivedWeight"]');
+          if (rw && uw && !(parseFloat(rw.value) > 0)) rw.value = round5(v * (parseFloat(uw.value) || 1));
+          if (v > 0) n++;
+        });
+        filled = true;
+        msg.textContent = n ? 'Check the pounds, then tap Save below.' : 'I could not fill it in. Enter the pounds, then tap Save.';
+      });
+    });
   }
 
   // ---------- Store receiving: say or type a stop, fill the Food Rescue stop form ----------
