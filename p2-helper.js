@@ -80,7 +80,7 @@
     if (/Product\/GetIndexData_Active/.test(url)) return reply(JSON.stringify({ Data: [
       { Id: 1, ProductCategoryName: 'F2F' }, { Id: 2, ProductCategoryName: 'CF' }, { Id: 3, ProductCategoryName: 'PGE' },
       { Id: 91, ReferenceCode: 'F2FEggs', ProductCategoryName: 'F2F' }, { Id: 92, ReferenceCode: 'F2FCarrots', ProductCategoryName: 'F2F' }, { Id: 93, ReferenceCode: 'CFProdBeets', ProductCategoryName: 'CF' }, { Id: 94, ReferenceCode: 'PGERamen3', ProductCategoryName: 'PGE' }, { Id: 95, ReferenceCode: 'USDAChicken', ProductCategoryName: 'USDA' }, { Id: 96, ReferenceCode: 'LDEggs', ProductCategoryName: 'LD' }, { Id: 97, ReferenceCode: 'CNPBread20', ProductCategoryName: 'CNP' },
-      { Id: 4, ProductCategoryName: 'Purch', 'UnitOfMeasureId::UnitOfMeasure.Name': 'Case', UnitWeight: 15, PackagingComment: '15/1 lb' }, { Id: 5, ProductCategoryName: 'Purch' }, { Id: 1649, ReferenceCode: 'LDBread' }, { Id: 1650, ReferenceCode: 'LDCakes' }, { Id: 1660, ReferenceCode: 'LDNonPerish' }, { Id: 95, ReferenceCode: 'F2FPotatoes' }, { Id: 96, ReferenceCode: 'F2FApples' }, { Id: 6, ProductCategoryName: 'Purch' }] }));
+      { Id: 4, ProductCategoryName: 'Purch', 'UnitOfMeasureId::UnitOfMeasure.Name': 'Case', UnitWeight: 15, PackagingComment: '15/1 lb' }, { Id: 5, ProductCategoryName: 'Purch' }, { Id: 1649, ReferenceCode: 'LDBread' }, { Id: 1650, ReferenceCode: 'LDCakes' }, { Id: 1660, ReferenceCode: 'LDNonPerish' }, { Id: 1655, ReferenceCode: 'LDGleaned' }, { Id: 95, ReferenceCode: 'F2FPotatoes' }, { Id: 96, ReferenceCode: 'F2FApples' }, { Id: 6, ProductCategoryName: 'Purch' }] }));
     if (/Product\/\d+\/Edit/.test(url)) return reply('<input id="UnitWeight" value="1">');
     if (/Vendor\/\d+\/PreReceipt\/Add/.test(url)) return reply('<form method="post" action="/primarius/Vendor/1/PreReceipt/Add"><input name="ContributorId" value="1"></form>');
     if (/FoodRescueStopIndex/.test(url)) return reply('<table>' + ['Safeway Eureka', 'Costco', 'Murphy\'s Market', 'Wal-Mart', 'Target', 'North Coast Co-op', 'Eureka Natural Foods', 'St. Joseph Hospital'].map(function (n, i) {
@@ -343,7 +343,7 @@
   document.body.appendChild(root);
 
   // Logo: each site/phone adds its own. Saved on this device only (no logo is in the public code).
-  var P2H_VERSION = '1.3';
+  var P2H_VERSION = '1.4';
   var LOGO_KEY = 'p2h_logo';
   function getLogo() { try { return localStorage.getItem(LOGO_KEY) || ''; } catch (e) { return ''; } }
   function saveLogoFrom(src) {
@@ -615,7 +615,7 @@
   // ---------- Nonprofit Network (NPN) orders ----------
   // Shoppers pick from locally donated (LD) items and F2F produce at 14th Street.
   // Makes an UNCONFIRMED order with line items. Never releases, picks or confirms.
-  var NPN_MAIN = [['LDBread', 'Bread & baked goods'], ['LDCakes', 'Cakes & pastries'], ['LDNonPerish', 'Non-perishables']];
+  var NPN_MAIN = [['LDBread', 'Bread & baked goods'], ['LDCakes', 'Cakes & pastries'], ['LDNonPerish', 'Non-perishables'], ['LDGleaned', 'Gleaned produce']];
   var npn = null;
   function isNpnAgency(a) {
     var ref = String(a.ReferenceCode || ''), name = String(a.Name || '');
@@ -711,7 +711,7 @@
     loadNpnStock().then(function (st) {
       npn.stock = st;
       main.innerHTML = '';
-      main.appendChild(el('p', { 'class': 'p2h-note', text: 'Locally donated, in pounds' }));
+      main.appendChild(el('p', { 'class': 'p2h-note', text: 'Locally donated (LD), in pounds' }));
       NPN_MAIN.forEach(function (m) {
         var id = st.idByRef[m[0].toLowerCase()];
         if (!id) return;
@@ -832,9 +832,9 @@
         setField(f, 'ProductId', l.item.id);
         setField(f, 'Quantity', l.qty);
         if (w) { setField(f, 'UnitWeight', w); setField(f, 'Weight', round5(l.qty * w)); }
-        // Keep P2's own price and fee for this agency. F2F produce has no service fee for NPN.
+        // Keep P2's own price and fee for this agency. Produce (F2F, gleaned) has no service fee for NPN.
         setField(f, 'Price', d.Price != null ? d.Price : 0);
-        if (/^F2F/i.test(l.item.ref)) { setField(f, 'ServiceFee', 0); setField(f, 'ZeroServiceFee', 'true'); }
+        if (/^(F2F|LDGleaned)/i.test(l.item.ref)) { setField(f, 'ServiceFee', 0); setField(f, 'ZeroServiceFee', 'true'); }
         else setField(f, 'ServiceFee', d.ServiceFee != null ? d.ServiceFee : 0);
         setField(f, 'PopulatedProductDefaults', '1');
         return postForm(new URL(form.getAttribute('action') || (base + 'Add'), location.href).href, f).then(function (r) {
