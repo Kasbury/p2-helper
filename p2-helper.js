@@ -343,7 +343,7 @@
   document.body.appendChild(root);
 
   // Logo: each site/phone adds its own. Saved on this device only (no logo is in the public code).
-  var P2H_VERSION = '1.4';
+  var P2H_VERSION = '1.5';
   var LOGO_KEY = 'p2h_logo';
   function getLogo() { try { return localStorage.getItem(LOGO_KEY) || ''; } catch (e) { return ''; } }
   function saveLogoFrom(src) {
@@ -690,11 +690,10 @@
 
     var main = el('div', { 'class': 'p2h-card' }, [el('p', { 'class': 'p2h-note', text: 'Loading what we have…' })]);
     wrap.appendChild(main);
-    var f2fBox = el('div', { 'class': 'p2h-card', style: 'display:none' });
+    var f2fBox = el('div', { 'class': 'p2h-card' });
     var otherBox = el('div', { 'class': 'p2h-card', style: 'display:none' });
-    var f2fBtn = el('button', { 'class': 'p2h-btn alt', text: 'F2F produce' });
     var otherBtn = el('button', { 'class': 'p2h-btn alt', text: 'Other' });
-    wrap.appendChild(f2fBtn); wrap.appendChild(f2fBox);
+    wrap.appendChild(f2fBox);
     wrap.appendChild(otherBtn); wrap.appendChild(otherBox);
 
     var cm = el('textarea', { rows: '3', placeholder: 'Comment (for example, which sub-program)' });
@@ -718,14 +717,11 @@
         main.appendChild(qtyRow(m[1], null, m[0], { ref: m[0], name: m[1], id: id, uom: 'Pounds' }));
       });
       var f2f = st.list.filter(function (x) { return /^F2F/i.test(x.ref) && x.id; });
-      f2fBtn.addEventListener('click', function () {
-        var open = f2fBox.style.display === 'none';
-        f2fBox.style.display = open ? 'block' : 'none';
-        if (!open || f2fBox.childNodes.length) return;
-        if (!f2f.length) { f2fBox.appendChild(el('p', { 'class': 'p2h-note', text: 'No F2F produce on hand at 14th Street right now.' })); return; }
-        f2fBox.appendChild(el('p', { 'class': 'p2h-note', text: 'F2F on hand at 14th Street' }));
+      if (!f2f.length) f2fBox.appendChild(el('p', { 'class': 'p2h-note', text: 'No F2F produce on hand at 14th Street right now.' }));
+      else {
+        f2fBox.appendChild(el('p', { 'class': 'p2h-note', text: 'F2F produce on hand at 14th Street' }));
         f2f.forEach(function (x) { f2fBox.appendChild(qtyRow(x.name, 'On hand: ' + Math.round(x.qty) + ' ' + x.uom, x.ref, x)); });
-      });
+      }
       var skip = {}; NPN_MAIN.forEach(function (m) { skip[m[0].toLowerCase()] = 1; });
       var others = st.list.filter(function (x) { return x.id && !/^F2F/i.test(x.ref) && !skip[x.ref.toLowerCase()]; });
       otherBtn.addEventListener('click', function () {
