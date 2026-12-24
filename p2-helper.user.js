@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         P2 Helper (beta)
 // @namespace    p2-helper
-// @version      1.9
+// @version      2.0
 // @description  Simple phone form for vendor pre-receipts in P2. Never confirms anything.
 // @match        https://foodforpeople.primarius.app/primarius/*
 // @grant        none
@@ -375,7 +375,7 @@ window.P2H_LAUNCHER = true;
   document.body.appendChild(root);
 
   // Logo: each site/phone adds its own. Saved on this device only (no logo is in the public code).
-  var P2H_VERSION = '1.9';
+  var P2H_VERSION = '2.0';
   var LOGO_KEY = 'p2h_logo';
   function getLogo() { try { return localStorage.getItem(LOGO_KEY) || ''; } catch (e) { return ''; } }
   function saveLogoFrom(src) {
@@ -1659,7 +1659,7 @@ window.P2H_LAUNCHER = true;
     return /pound/i.test(uom) ? num(q) + ' lbs' : num(q) + ' ' + uom + ' · ' + num(w) + ' lbs';
   }
   // Date boxes plus quick buttons. Empty boxes mean all dates.
-  function dateRange(box, onChange) {
+  function dateRange(box, onChange, thisMonth) {
     var from = el('input', { type: 'date' }), to = el('input', { type: 'date' });
     function set(a, b) { from.value = a; to.value = b; onChange(); }
     function month(back) {
@@ -1673,6 +1673,7 @@ window.P2H_LAUNCHER = true;
     ]));
     box.appendChild(el('div', { 'class': 'p2h-two' }, [el('div', {}, [el('label', { text: 'From' }), from]), el('div', {}, [el('label', { text: 'To' }), to])]));
     from.addEventListener('change', onChange); to.addEventListener('change', onChange);
+    if (thisMonth) month(0);
     return {
       all: function () { return !from.value && !to.value; },
       has: function (ms) {
@@ -1730,7 +1731,7 @@ window.P2H_LAUNCHER = true;
   function sameRef(a, b) { return String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase(); }
 
   // Everything that moved these products (one or many): receipts, orders, adjustments.
-  function loadProductHistory(ps, step) {
+  function loadProductHistory(ps) {
     var ev = [], jobs = [], seen = {}, byId = {}, byRef = {}, onHand = {};
     ps.forEach(function (p) { byId[p.id] = p; byRef[p.ref.toLowerCase()] = p; onHand[p.id] = [0, 0]; });
     function which(l) { return l.ProductId != null ? byId[l.ProductId] : byRef[String(l.ProductRef || '').trim().toLowerCase()]; }
@@ -1782,11 +1783,16 @@ window.P2H_LAUNCHER = true;
     }
     return Promise.all([pool(ps, lists), gridRows('/Inventory/GetIndexData_Active')]).then(function (a) {
       a[1].forEach(function (r) { var p = byRef[String(r.ProductRef || '').trim().toLowerCase()]; if (p) { onHand[p.id][0] += Number(r.Quantity) || 0; onHand[p.id][1] += Number(r.Weight) || 0; } });
-      return pool(jobs, lines, step);
-    }).then(function () {
-      ev.sort(function (x, y) { return (y.ms || 0) - (x.ms || 0); });
-      return { ev: ev, onHand: onHand };
+      return { ev: ev, onHand: onHand, load: load };
     });
+    // Read the lines only for receipts and orders in the dates picked, and each one only once.
+    function load(inDates, step) {
+      var need = jobs.filter(function (j) { return inDates(whenMs(j.rec ? j.r.DonorInvoiceDate || j.r.ExpectedDate : j.r.PickupDeliveryDate)); });
+      return pool(need, function (j) {
+        if (!j.got) j.got = lines(j).catch(function (e) { j.got = null; throw e; });
+        return j.got;
+      }, step).then(function () { ev.sort(function (x, y) { return (y.ms || 0) - (x.ms || 0); }); });
+    }
   }
 
   // "eggs" finds Egg and Eggs, but not eggplant or veggies.
@@ -1834,7 +1840,7 @@ window.P2H_LAUNCHER = true;
           ]);
         });
       }
-      range = dateRange(top, function () { if (data) draw(); });
+      range = dateRange(top, function () { if (data) refresh(); }, true);
       var kind = el('select', { 'class': 'p2h-sel' }, [['', 'Everything'], ['in', 'Received'], ['out', 'Orders'], ['adj', 'Adjustments']].map(function (k) { return el('option', { value: k[0], text: k[1] }); }));
       kind.addEventListener('change', function () { if (data) draw(); });
       top.appendChild(el('label', { text: 'Show' })); top.appendChild(kind);
@@ -1845,10 +1851,14 @@ window.P2H_LAUNCHER = true;
       // cur = the products being shown (one, or every match).
       function start(ps) {
         var run = ++histRun; cur = ps; data = null; out.innerHTML = '';
-        var note = el('div', { 'class': 'p2h-note', text: 'Loading history…' });
-        out.appendChild(note);
-        loadProductHistory(ps, function (d, n) { note.textContent = 'Loading ' + d + ' of ' + n + '…'; })
-          .then(function (r) { if (run === histRun) { data = r; draw(); } }, function (e) { if (run === histRun) errBox(out, e); });
+        out.appendChild(el('div', { 'class': 'p2h-note', text: 'Loading history…' }));
+        loadProductHistory(ps).then(function (r) { if (run === histRun) { data = r; refresh(); } }, function (e) { if (run === histRun) errBox(out, e); });
+      }
+      function refresh() {
+        var run = ++histRun, note = el('div', { 'class': 'p2h-note', text: 'Loading history…' });
+        out.innerHTML = ''; out.appendChild(note);
+        data.load(range.has, function (d, n) { note.textContent = 'Loading ' + d + ' of ' + n + '…'; })
+          .then(function () { if (run === histRun) draw(); }, function (e) { if (run === histRun) errBox(out, e); });
       }
       function draw() {
         out.innerHTML = '';
@@ -1897,7 +1907,7 @@ window.P2H_LAUNCHER = true;
         });
         if (canHide && (!kind.value || kind.value === 'adj')) out.appendChild(el('button', { 'class': 'p2h-btn small alt', style: 'display:block;margin:4px 0 8px', text: (movesOn ? 'Hide ' : 'Show ') + moves.length + ' warehouse and pallet moves', onclick: function () { movesOn = !movesOn; draw(); } }));
         out.appendChild(el('div', { 'class': 'p2h-note', text: 'Newest first. Receipts use the Donor Invoice Date, orders the pickup date, adjustments the day they were entered.' }));
-        if (!rows.length) { out.appendChild(el('div', { 'class': 'p2h-warn', text: 'Nothing found for these dates.' })); return; }
+        if (!rows.length) { out.appendChild(el('div', { 'class': 'p2h-warn', text: range.all() ? 'Nothing found.' : 'Nothing found for these dates. Tap “All dates” to see older ones.' })); return; }
         more(out, rows, function (e) {
           var color = e.kind === 'wait' ? '#777' : e.q < 0 ? '#b3261e' : '#2f6b12';
           return el('div', { 'class': 'p2h-card', style: 'margin:6px 0' }, [
@@ -1953,16 +1963,67 @@ window.P2H_LAUNCHER = true;
     });
   }
   function screenAgencyHistory() {
+    var uoms = {}; // product id -> Case, Each, Pounds
     histShell('Agency history', function () {
-      return gridRows('/Agency/GetIndexData_Active').then(toPeople).then(function (l) { return l.sort(function (x, y) { return x.label.localeCompare(y.label); }); });
+      return Promise.all([gridRows('/Agency/GetIndexData_Active'), loadHistProducts()]).then(function (a) {
+        a[1].forEach(function (p) { uoms[p.id] = p.uom; });
+        return toPeople(a[0]);
+      }).then(function (l) { return l.sort(function (x, y) { return x.label.localeCompare(y.label); }); });
     }, function (top, out, list) {
       var cur = null, orders = null, lines = {}, range;
       top.appendChild(picker('Agency name or reference', function () { return list; }, function (a) { if (a) start(a); }, true));
-      range = dateRange(top, function () { if (orders) show(); });
+      range = dateRange(top, function () { if (orders) show(); }, true);
       // Drop-down with a checkbox for each kind of order. Choices stay put when the agency or dates change.
       var hide = {}, sum = el('summary', { 'class': 'p2h-sel', style: 'cursor:pointer;padding:10px;border:1px solid #b9c4b5;border-radius:8px;background:#fff' }), checks = el('div', { style: 'padding:6px 4px' });
       top.appendChild(el('label', { text: 'Types to include' }));
       top.appendChild(el('details', {}, [sum, checks]));
+      // Product list: only what this agency got, for the dates and types picked.
+      var prodPick = null, prodSel = el('select', { 'class': 'p2h-sel' });
+      top.appendChild(el('label', { text: 'Product' }));
+      top.appendChild(prodSel);
+      prodSel.addEventListener('change', function () {
+        var o = prodSel.options[prodSel.selectedIndex];
+        prodPick = prodSel.value ? { ref: prodSel.value, label: o.textContent } : null;
+        if (orders) show();
+      });
+      function drawProducts(prod) {
+        var all = Object.keys(prod).map(function (k) { return { ref: k, label: '(' + k + ') ' + prod[k].name }; });
+        if (prodPick && !prod[prodPick.ref]) all.push(prodPick);
+        all.sort(function (x, y) { return x.label.localeCompare(y.label); });
+        prodSel.innerHTML = '';
+        prodSel.appendChild(el('option', { value: '', text: 'All products' }));
+        all.forEach(function (p) { prodSel.appendChild(el('option', { value: p.ref, text: p.label })); });
+        prodSel.value = prodPick ? prodPick.ref : '';
+      }
+      drawProducts({});
+      // One product: a plain list of date, quantity and weight.
+      function drawOne(rows, card) {
+        var got = [], q = 0, w = 0, uom = '';
+        rows.forEach(function (o) {
+          lines[o.Id].forEach(function (l) {
+            if ((l.ProductRef || '?') !== prodPick.ref) return;
+            q += Number(l.Quantity) || 0; w += Number(l.Weight) || 0; uom = uoms[l.ProductId] || uom;
+            got.push({ o: o, l: l });
+          });
+        });
+        card.appendChild(el('div', { style: 'font-weight:600', text: prodPick.label }));
+        if (!got.length) { card.appendChild(el('div', { 'class': 'p2h-warn', text: 'None for these dates and types.' })); return; }
+        card.appendChild(el('div', { 'class': 'p2h-line' }, [el('span', { text: 'Total' }), el('b', { style: 'font-size:19px;text-align:right', text: amt(q, uom, w) })]));
+        function row(a, b, c, head) {
+          var st = 'flex:1;text-align:right' + (head ? ';font-weight:600' : '');
+          return el('div', { 'class': 'p2h-line' }, [el('div', { style: 'flex:1.4;min-width:0;overflow-wrap:anywhere' + (head ? ';font-weight:600' : '') }, a), el('div', { style: st, text: b }), el('div', { style: st, text: c })]);
+        }
+        var tbl = el('div', { 'class': 'p2h-card' }, [row(['Date'], 'Quantity', 'Weight', true)]);
+        out.appendChild(tbl);
+        more(tbl, got, function (g) {
+          var o = g.o, u = uoms[g.l.ProductId] || '', memo = o.SystemOrderTypeName === 'CreditMemo';
+          var url = BASE + '/' + (memo ? 'CreditMemo' : 'Order') + '/' + o.Id + '/Edit/';
+          return row([el('div', { text: histDay(whenMs(o.PickupDeliveryDate)) }),
+            el('a', { href: (DEMO ? P2_SITE : '') + url, style: 'font-size:14px;color:#3f7d1c', text: String(o.ReferenceCode || '').trim() }),
+            /confirmed/i.test(o.SystemOrderStatusName || '') ? null : el('div', { 'class': 'p2h-note', text: 'Not confirmed yet' })],
+          num(g.l.Quantity) + ' ' + (/pound/i.test(u) ? 'lbs' : u), num(g.l.Weight) + ' lbs');
+        });
+      }
       function drawTypes(rows) {
         var n = {}; (rows || []).forEach(function (o) { n[o._type] = (n[o._type] || 0) + 1; });
         var on = ORDER_TYPES.filter(function (t) { return !hide[t[0]]; });
@@ -1982,7 +2043,7 @@ window.P2H_LAUNCHER = true;
       function changed() { if (orders) show(); else drawTypes(null); }
       drawTypes(null);
       function start(a) {
-        var run = ++histRun; cur = a; orders = null; lines = {}; out.innerHTML = '';
+        var run = ++histRun; cur = a; orders = null; lines = {}; prodPick = null; drawProducts({}); out.innerHTML = '';
         out.appendChild(el('div', { 'class': 'p2h-note', text: 'Loading orders…' }));
         var b = '/Agency/' + a.id;
         Promise.all(['/Order/GetIndexData_OpenOrders', '/Order/GetIndexData_CompletedOrders', '/CreditMemo/GetIndexData_OpenCreditMemoViews', '/CreditMemo/GetIndexData_CompleteCreditMemoViews'].map(function (u) { return gridRows(b + u); })
@@ -2000,7 +2061,7 @@ window.P2H_LAUNCHER = true;
         drawTypes(inDates);
         var rows = inDates.filter(function (o) { return !hide[o._type]; }), hidden = inDates.length - rows.length;
         out.innerHTML = '';
-        if (!rows.length) { out.appendChild(el('div', { 'class': 'p2h-warn', text: hidden ? 'Nothing of the types you picked. ' + hidden + ' other(s) are hidden.' : 'No orders found for these dates.' })); return; }
+        if (!rows.length) { out.appendChild(el('div', { 'class': 'p2h-warn', text: hidden ? 'Nothing of the types you picked. ' + hidden + ' other(s) are hidden.' : 'No orders found for these dates. Tap “All dates” to see older ones.' })); return; }
         var note = el('div', { 'class': 'p2h-note', text: 'Loading ' + rows.length + ' orders…' });
         out.appendChild(note);
         pool(rows.filter(function (o) { return !lines[o.Id]; }), function (o) {
@@ -2019,12 +2080,14 @@ window.P2H_LAUNCHER = true;
           lines[o.Id].forEach(function (l) {
             var k = l.ProductRef || '?', w = Number(l.Weight) || 0;
             lbs += w; if (!done) openLbs += w;
-            if (!prod[k]) prod[k] = { name: l.ProductName || k, ref: k, q: 0, w: 0 };
+            if (!prod[k]) prod[k] = { name: l.ProductName || k, ref: k, q: 0, w: 0, uom: uoms[l.ProductId] || '' };
             prod[k].q += Number(l.Quantity) || 0; prod[k].w += w;
           });
         });
+        drawProducts(prod);
         var card = el('div', { 'class': 'p2h-card' });
         card.appendChild(el('h2', { text: cur.label }));
+        if (prodPick) { out.appendChild(card); drawOne(rows, card); return; }
         card.appendChild(el('div', { 'class': 'p2h-line' }, [el('span', { text: 'Orders' }), el('b', { text: String(order) })]));
         if (memo) card.appendChild(el('div', { 'class': 'p2h-line' }, [el('span', { text: 'Credit memos (taken off the total)' }), el('b', { text: String(memo) })]));
         card.appendChild(el('div', { 'class': 'p2h-line' }, [el('span', { text: 'Total weight' }), el('b', { style: 'font-size:19px', text: num(lbs) + ' lbs' })]));
@@ -2034,7 +2097,7 @@ window.P2H_LAUNCHER = true;
         var pc = el('div', { 'class': 'p2h-card' });
         pc.appendChild(el('h2', { text: 'What they got' }));
         Object.keys(prod).map(function (k) { return prod[k]; }).sort(function (x, y) { return y.w - x.w; }).forEach(function (p) {
-          pc.appendChild(el('div', { 'class': 'p2h-line' }, [el('span', { text: '(' + p.ref + ') ' + p.name }), el('b', { style: 'text-align:right', text: amt(p.q, '', p.w) })]));
+          pc.appendChild(el('div', { 'class': 'p2h-line' }, [el('span', { text: '(' + p.ref + ') ' + p.name }), el('b', { style: 'text-align:right', text: amt(p.q, p.uom, p.w) })]));
         });
         out.appendChild(pc);
         out.appendChild(el('div', { 'class': 'p2h-note', text: 'Orders, newest first, by pickup date. Tap one to see what was on it.' }));
