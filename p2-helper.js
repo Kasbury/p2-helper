@@ -1781,7 +1781,7 @@
       return pool(need, function (j) {
         if (!j.got) j.got = lines(j).catch(function (e) { j.got = null; throw e; });
         return j.got;
-      }, step).then(function () { ev.sort(function (x, y) { return (y.ms || 0) - (x.ms || 0); }); });
+      }, step).then(function () { ev.sort(function (x, y) { return byDate(x.ms, y.ms); }); });
     }
   }
 
@@ -1896,7 +1896,7 @@
           return !kind.value || e.kind === kind.value || (kind.value === 'out' && e.kind === 'wait');
         });
         if (canHide && (!kind.value || kind.value === 'adj')) out.appendChild(el('button', { 'class': 'p2h-btn small alt', style: 'display:block;margin:4px 0 8px', text: (movesOn ? 'Hide ' : 'Show ') + moves.length + ' warehouse and pallet moves', onclick: function () { movesOn = !movesOn; draw(); } }));
-        out.appendChild(el('div', { 'class': 'p2h-note', text: 'Newest first. Receipts use the Donor Invoice Date, orders the pickup date, adjustments the day they were entered.' }));
+        out.appendChild(el('div', { 'class': 'p2h-note', text: 'Oldest first. Receipts use the Donor Invoice Date, orders the pickup date, adjustments the day they were entered.' }));
         if (!rows.length) { out.appendChild(el('div', { 'class': 'p2h-warn', text: range.all() ? 'Nothing found.' : 'Nothing found for these dates. Tap “All dates” to see older ones.' })); return; }
         more(out, rows, function (e) {
           var color = e.kind === 'wait' ? '#777' : e.q < 0 ? '#b3261e' : '#2f6b12';
@@ -1911,6 +1911,8 @@
       }
     });
   }
+  // Oldest first; anything with no date goes last.
+  function byDate(a, b) { return (isNaN(a) ? 9e15 : a) - (isNaN(b) ? 9e15 : b); }
   function histDay(ms) { return isNaN(ms) ? 'No date' : p2When('/Date(' + ms + ')/'); }
   // Show 40 at a time so the phone stays quick.
   function more(out, rows, make) {
@@ -2041,7 +2043,7 @@
           if (run !== histRun) return;
           var seen = {};
           orders = r[0].concat(r[1], r[2], r[3]).filter(function (o) { if (seen[o.Id]) return false; seen[o.Id] = 1; return true; })
-            .sort(function (x, y) { return (whenMs(y.PickupDeliveryDate) || 0) - (whenMs(x.PickupDeliveryDate) || 0); });
+            .sort(function (x, y) { return byDate(whenMs(x.PickupDeliveryDate), whenMs(y.PickupDeliveryDate)); });
           setTypes(orders, r[4]);
           show();
         }).catch(function (e) { if (run === histRun) errBox(out, e); });
@@ -2090,7 +2092,7 @@
           pc.appendChild(el('div', { 'class': 'p2h-line' }, [el('span', { text: '(' + p.ref + ') ' + p.name }), el('b', { style: 'text-align:right', text: amt(p.q, p.uom, p.w) })]));
         });
         out.appendChild(pc);
-        out.appendChild(el('div', { 'class': 'p2h-note', text: 'Orders, newest first, by pickup date. Tap one to see what was on it.' }));
+        out.appendChild(el('div', { 'class': 'p2h-note', text: 'Orders, oldest first, by pickup date. Tap one to see what was on it.' }));
         more(out, rows, function (o) {
           var det = el('div', { style: 'display:none' }), w = 0;
           lines[o.Id].forEach(function (l) {
