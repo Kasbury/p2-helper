@@ -29,6 +29,24 @@
       return reply('{"Success":true}');
     }
     var now = Date.now();
+    // Sample history (preview page only).
+    var dDate = function (days) { return '/Date(' + (now - days * 864e5) + ')/'; };
+    var dOrd = function (id, ref, ag, days, st, type) { return { Id: id, ReferenceCode: ref, AgencyDisp: ag, SystemOrderStatusName: st, SystemOrderTypeName: type || 'Order', PickupDeliveryDate: dDate(days) }; };
+    if (/Product\/\d+\/Receipt\/GetIndexData_ProductReceipts/.test(url)) return reply(JSON.stringify({ Data: [{ Id: 9801, ReferenceCode: '2612014', ContributorDisp: '(SampleFarm) Sample Family Farm', DonorInvoiceDate: dDate(12), IsConfirmed: true }] }));
+    if (/Product\/\d+\/Order\/GetIndexData_Open/.test(url)) return reply(JSON.stringify({ Data: [dOrd(9702, '2612058', '(PA14) Jefferson', -1, 'DataEntry')] }));
+    if (/Product\/\d+\/Order\/GetIndexData_Completed/.test(url)) return reply(JSON.stringify({ Data: [dOrd(9701, '2612041', '(UPA19) St. Vincent de Paul', 5, 'Confirmed')] }));
+    if (/Product\/\d+\/InventoryAdjustment\//.test(url)) return reply(JSON.stringify({ Data: [
+      { EffectiveOn: dDate(3), AdjustmentReason: 'Waste', Comment: 'Gone bad', Quantity: -8, Weight: -220, WarehouseName: '14th Street - Main', WarehouseLocationName: 'Walk-In', AdjustedBy: 'Sample Person' },
+      { EffectiveOn: dDate(4), AdjustmentReason: '08 Transfer To Another Location', Quantity: -10, Weight: -275, WarehouseName: '14th Street - Main', WarehouseLocationName: 'Walk-In', AdjustedBy: 'Sample Person' },
+      { EffectiveOn: dDate(4), AdjustmentReason: '09 Transfer From Another Location', Quantity: 10, Weight: 275, WarehouseName: 'Mobile Produce Truck', WarehouseLocationName: 'BULK', AdjustedBy: 'Sample Person' }] }));
+    if (/Receipt\/9801\/ReceiptDetail/.test(url)) return reply(JSON.stringify({ Data: [{ ProductRef: 'F2FEggs', ReceivedQuantity: 90, ReceivedWeight: 2475 }] }));
+    if (/primarius\/InventoryAdjustment\/GetIndexData_Active/.test(url)) return reply('{"Data":[{"Comment":"Credit Memo CR2612041 for Order 2612041"}]}');
+    if (/Agency\/\d+\/CreditMemo\/GetIndexData_Open/.test(url)) return reply('{"Data":[]}');
+    if (/Agency\/\d+\/CreditMemo\/GetIndexData_Complete/.test(url)) return reply(JSON.stringify({ Data: [dOrd(9704, 'CR2612041', '', 5, 'Confirmed', 'CreditMemo')] }));
+    if (/Agency\/\d+\/Order\/GetIndexData_Open/.test(url)) return reply(JSON.stringify({ Data: [dOrd(9702, '2612058', '', -1, 'DataEntry')] }));
+    if (/Agency\/\d+\/Order\/GetIndexData_Completed/.test(url)) return reply(JSON.stringify({ Data: [dOrd(9701, '2612041', '', 5, 'Confirmed'), dOrd(9703, '2611120', '', 35, 'Confirmed')] }));
+    if (/Order\/97\d\d\/OrderDetail\/GetIndexData/.test(url)) { var sg = /9704/.test(url) ? -1 : 1; return reply(JSON.stringify({ Data: [
+      { ProductRef: 'F2FEggs', ProductName: 'F2F Eggs 15 dz', Quantity: sg * 30, Weight: sg * 825 }].concat(sg < 0 ? [] : [{ ProductRef: 'LDBread', ProductName: 'LD Bread', Quantity: 120, Weight: 120 }]) })); }
     if (/Agency\/GetIndexData_Active/.test(url)) return reply(JSON.stringify({ Data: [
       ['NPN', 'Non-Profit Network'], ['NPNCUNA', 'CUNA (NPN)'], ['NPNMOC', 'Moss Oak Commons'], ['PA05', 'Ink People (NPN)'], ['PA10', 'Humboldt Soups On (NPN)'],
       ['NPNSARMY', 'Salvation Army NPN'], ['NPNTemplate', 'NPN Site'], ['PA14', 'Jefferson'], ['UPA19', 'St. Vincent de Paul'], ['MEV', 'DHHS Mobile Engagement Vehicle'], ['EFR', 'FFP Emergency Food Response'], ['CP', 'Eureka Choice Pantry'], ['Lobby', 'Lobby'], ['BP', 'Backpacks'], ['MPP-WC', 'MPP Willow Creek'], ['SBBEka', 'SBB-Eureka']
@@ -79,7 +97,7 @@
       { Value: 5, Display: '(Rice25) - Rice 25 lb' }, { Value: 6, Display: '(CornCan) - Corn Canned' }]));
     if (/Product\/GetIndexData_Active/.test(url)) return reply(JSON.stringify({ Data: [
       { Id: 1, ProductCategoryName: 'F2F' }, { Id: 2, ProductCategoryName: 'CF' }, { Id: 3, ProductCategoryName: 'PGE' },
-      { Id: 91, ReferenceCode: 'F2FEggs', ProductCategoryName: 'F2F' }, { Id: 92, ReferenceCode: 'F2FCarrots', ProductCategoryName: 'F2F' }, { Id: 93, ReferenceCode: 'CFProdBeets', ProductCategoryName: 'CF' }, { Id: 94, ReferenceCode: 'PGERamen3', ProductCategoryName: 'PGE' }, { Id: 95, ReferenceCode: 'USDAChicken', ProductCategoryName: 'USDA' }, { Id: 96, ReferenceCode: 'LDEggs', ProductCategoryName: 'LD' }, { Id: 97, ReferenceCode: 'CNPBread20', ProductCategoryName: 'CNP' },
+      { Id: 91, ReferenceCode: 'F2FEggs', Name: 'F2F Eggs 15 dz', UnitOfMeasureName: 'Case', ProductCategoryName: 'F2F' }, { Id: 92, ReferenceCode: 'F2FCarrots', ProductCategoryName: 'F2F' }, { Id: 93, ReferenceCode: 'CFProdBeets', ProductCategoryName: 'CF' }, { Id: 94, ReferenceCode: 'PGERamen3', ProductCategoryName: 'PGE' }, { Id: 95, ReferenceCode: 'USDAChicken', ProductCategoryName: 'USDA' }, { Id: 96, ReferenceCode: 'LDEggs', ProductCategoryName: 'LD' }, { Id: 97, ReferenceCode: 'CNPBread20', ProductCategoryName: 'CNP' },
       { Id: 4, ProductCategoryName: 'Purch', 'UnitOfMeasureId::UnitOfMeasure.Name': 'Case', UnitWeight: 15, PackagingComment: '15/1 lb' }, { Id: 5, ProductCategoryName: 'Purch' }, { Id: 1649, ReferenceCode: 'LDBread' }, { Id: 1650, ReferenceCode: 'LDCakes' }, { Id: 1660, ReferenceCode: 'LDNonPerish' }, { Id: 1655, ReferenceCode: 'LDGleaned' }, { Id: 95, ReferenceCode: 'F2FPotatoes' }, { Id: 96, ReferenceCode: 'F2FApples' }, { Id: 6, ProductCategoryName: 'Purch' }] }));
     if (/Product\/\d+\/Edit/.test(url)) return reply('<input id="UnitWeight" value="1">');
     if (/Vendor\/\d+\/PreReceipt\/Add/.test(url)) return reply('<form method="post" action="/primarius/Vendor/1/PreReceipt/Add"><input name="ContributorId" value="1"></form>');
@@ -262,7 +280,7 @@
   }
 
   // ---------- picker (searchable list) ----------
-  function picker(placeholder, getItems, onPick) {
+  function picker(placeholder, getItems, onPick, full) { // full: list everything on click, and every match
     var wrap = el('div', { 'class': 'p2h-pick' });
     var input = el('input', { type: 'search', placeholder: placeholder, autocomplete: 'off' });
     var list = el('div', { 'class': 'p2h-list' });
@@ -270,12 +288,14 @@
     function show() {
       var q = input.value.toLowerCase().split(/\s+/).filter(Boolean);
       list.innerHTML = '';
-      if (!q.length) return;
+      if (!q.length && !full) return;
       var hits = matches();
       if (!hits.length) { list.appendChild(el('div', { 'class': 'p2h-note', style: 'padding:8px 2px', text: 'No match. Try fewer letters.' })); return; }
-      list.appendChild(el('div', { 'class': 'p2h-note', style: 'padding:6px 2px', text: 'Tap one to pick it:' }));
-      hits.slice(0, 8).forEach(function (it) {
-        list.appendChild(el('div', { 'class': 'p2h-opt', text: it.label, onclick: function () { pick(it); } }));
+      list.appendChild(el('div', { 'class': 'p2h-note', style: 'padding:6px 2px', text: full ? hits.length + ' match. Tap one:' : 'Tap one to pick it:' }));
+      var box = full ? el('div', { style: 'max-height:300px;overflow:auto;border:1px solid #b9c4b5;border-radius:8px' }) : list;
+      if (full) list.appendChild(box);
+      hits.slice(0, full ? hits.length : 8).forEach(function (it) {
+        box.appendChild(el('div', { 'class': 'p2h-opt', text: it.label, onclick: function () { pick(it); } }));
       });
     }
     function matches() {
@@ -286,6 +306,8 @@
     }
     function pick(it) { chosen = it; input.value = it.label; list.innerHTML = ''; input.classList.remove('p2h-need'); onPick(it); }
     input.addEventListener('input', function () { chosen = null; onPick(null); show(); });
+    // Clicking back into a filled box selects the old name, so typing replaces it.
+    if (full) input.addEventListener('focus', function () { if (chosen) input.select(); else show(); });
     var row = el('div', { 'class': 'p2h-row' }, [input, micFor(input)]);
     wrap.appendChild(row); wrap.appendChild(list);
     // If only one thing matches what they typed or said, pick it for them.
@@ -343,7 +365,7 @@
   document.body.appendChild(root);
 
   // Logo: each site/phone adds its own. Saved on this device only (no logo is in the public code).
-  var P2H_VERSION = '1.8';
+  var P2H_VERSION = '1.9';
   var LOGO_KEY = 'p2h_logo';
   function getLogo() { try { return localStorage.getItem(LOGO_KEY) || ''; } catch (e) { return ''; } }
   function saveLogoFrom(src) {
@@ -1455,7 +1477,8 @@
     wrap.appendChild(el('button', { 'class': 'p2h-btn', text: 'Find a pallet', onclick: screenFindPallet }));
     wrap.appendChild(el('button', { 'class': 'p2h-btn', text: 'Agency open orders', onclick: screenAgencyOrders }));
     wrap.appendChild(el('button', { 'class': 'p2h-btn', text: 'Store pickup report (REFB)', onclick: screenPickupReport }));
-    wrap.appendChild(el('button', { 'class': 'p2h-btn alt', disabled: 'disabled', text: 'Item history (coming later)' }));
+    wrap.appendChild(el('button', { 'class': 'p2h-btn', text: 'Product history', onclick: screenProductHistory }));
+    wrap.appendChild(el('button', { 'class': 'p2h-btn', text: 'Agency history', onclick: screenAgencyHistory }));
     wrap.appendChild(el('button', { 'class': 'p2h-btn small alt', text: '← Back', onclick: screenHome }));
   }
   function lookupShell(title, build) {
@@ -1605,6 +1628,423 @@
     if (!m) return v ? String(v).split('T')[0] : '?';
     var d = new Date(Number(m[1]));
     return (d.getMonth() + 1) + '/' + d.getDate() + '/' + d.getFullYear();
+  }
+
+  // ---------- History: one product, or one agency (read only) ----------
+  var HQ = 'filterscount=0&groupscount=0&sortorder=desc&pagenum=0&pagesize=5000&recordstartindex=0&recordendindex=5000';
+  var histRun = 0; // a newer search cancels an older one
+  function gridRows(path) { return getJson(BASE + path + (path.indexOf('?') < 0 ? '?' : '&') + HQ).then(rowsOf); }
+  // Load many things, a few at a time.
+  function pool(items, fn, onStep) {
+    var i = 0, done = 0;
+    function worker() {
+      if (i >= items.length) return Promise.resolve();
+      return fn(items[i++]).then(function () { done++; if (onStep) onStep(done, items.length); return worker(); });
+    }
+    var w = []; for (var k = 0; k < 6; k++) w.push(worker());
+    return Promise.all(w);
+  }
+  function amt(q, uom, w) {
+    if (!uom) return num(q) + (Math.abs(q - w) > 0.05 ? ' (' + num(w) + ' lbs)' : ' lbs');
+    return /pound/i.test(uom) ? num(q) + ' lbs' : num(q) + ' ' + uom + ' · ' + num(w) + ' lbs';
+  }
+  // Date boxes plus quick buttons. Empty boxes mean all dates.
+  function dateRange(box, onChange) {
+    var from = el('input', { type: 'date' }), to = el('input', { type: 'date' });
+    function set(a, b) { from.value = a; to.value = b; onChange(); }
+    function month(back) {
+      var n = new Date();
+      set(isoDay(new Date(n.getFullYear(), n.getMonth() - back, 1, 12)), isoDay(new Date(n.getFullYear(), n.getMonth() - back + 1, 0, 12)));
+    }
+    box.appendChild(el('div', { 'class': 'p2h-row', style: 'margin-top:10px;flex-wrap:wrap' }, [
+      el('button', { type: 'button', 'class': 'p2h-btn small alt', text: 'All dates', onclick: function () { set('', ''); } }),
+      el('button', { type: 'button', 'class': 'p2h-btn small alt', text: 'This month', onclick: function () { month(0); } }),
+      el('button', { type: 'button', 'class': 'p2h-btn small alt', text: 'Last month', onclick: function () { month(1); } })
+    ]));
+    box.appendChild(el('div', { 'class': 'p2h-two' }, [el('div', {}, [el('label', { text: 'From' }), from]), el('div', {}, [el('label', { text: 'To' }), to])]));
+    from.addEventListener('change', onChange); to.addEventListener('change', onChange);
+    return {
+      all: function () { return !from.value && !to.value; },
+      has: function (ms) {
+        if (!from.value && !to.value) return true;
+        if (isNaN(ms)) return false;
+        return (!from.value || ms >= new Date(from.value + 'T00:00:00').getTime()) && (!to.value || ms <= new Date(to.value + 'T23:59:59').getTime());
+      }
+    };
+  }
+  function histShell(title, load, build) {
+    histRun++;
+    wrap.innerHTML = '';
+    wrap.appendChild(header(title));
+    var top = el('div', { 'class': 'p2h-card' }), out = el('div');
+    wrap.appendChild(top);
+    wrap.appendChild(el('button', { 'class': 'p2h-btn small alt', text: '← Back', onclick: function () { histRun++; screenLookup(); } }));
+    wrap.appendChild(out);
+    top.appendChild(el('div', { 'class': 'p2h-note', text: 'Loading from P2…' }));
+    load().then(function (list) { top.innerHTML = ''; build(top, out, list); }).catch(function (e) {
+      top.innerHTML = ''; top.appendChild(el('div', { 'class': 'p2h-err', text: 'Could not load from P2: ' + e.message + '. Are you logged in?' }));
+    });
+  }
+  function errBox(box, e) { box.innerHTML = ''; box.appendChild(el('div', { 'class': 'p2h-err', text: 'Could not load the history: ' + e.message })); }
+  function openBtn(url) { return el('button', { 'class': 'p2h-btn small alt', style: 'margin-top:6px', text: 'Open in P2', onclick: function () { go(url); } }); }
+
+  // ----- Product history -----
+  var histProducts = null;
+  function loadHistProducts() {
+    if (histProducts) return Promise.resolve(histProducts);
+    return gridRows('/Product/GetIndexData_Active').then(function (a) { // active products only
+      histProducts = a.filter(function (r) { return r.Id && r.ReferenceCode; }).map(function (r) {
+        var ref = String(r.ReferenceCode).trim();
+        return { id: r.Id, ref: ref, name: r.Name || '', uom: r['UnitOfMeasureId::UnitOfMeasure.Name'] || r.UnitOfMeasureName || '', label: '(' + ref + ') ' + (r.Name || '') };
+      }).sort(function (x, y) { return x.label.localeCompare(y.label); });
+      return histProducts;
+    });
+  }
+  // What an adjustment really did, in plain words.
+  function adjWords(r) {
+    var why = String(r.AdjustmentReason || ''), log = String(r.TransactionLog || ''), note = String(r.Comment || '').trim(), wh = r.WarehouseName || '?';
+    var tf = /Product Transform - (.+?) To (.+)$/i.exec(log);
+    if (/^Transform Out/i.test(why)) return 'Turned into ' + (tf ? tf[2].trim() : 'another product');
+    if (/^Transform In/i.test(why)) return 'Made from ' + (tf ? tf[1].trim() : 'another product');
+    if (/^08 /.test(why)) return 'Moved out of ' + wh;
+    if (/^09 /.test(why)) return 'Moved into ' + wh;
+    if (/^Food Box Adjustments Out/i.test(why) || /^Food Box Adjustments In/i.test(why)) {
+      var fb = /Food Box (\S+?)\.(\s|$)/i.exec(note);
+      return (/Out$/i.test(why) ? 'Used in food box ' : 'Made as food box ') + (fb ? fb[1] : '');
+    }
+    if (/^Credit Memo/i.test(why)) return (note || 'Credit memo');
+    if (/^Debit Memo/i.test(why)) return 'Debit memo on receipt ' + (r.ReceiptRef || '?');
+    if (/Assign_PalletID/i.test(why)) return /initial/i.test(note) ? 'Starting inventory' : (note || 'Pallet assigned');
+    return why + (note ? ': ' + note : '');
+  }
+  function sameRef(a, b) { return String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase(); }
+
+  // Everything that moved these products (one or many): receipts, orders, adjustments.
+  function loadProductHistory(ps, step) {
+    var ev = [], jobs = [], seen = {}, byId = {}, byRef = {}, onHand = {};
+    ps.forEach(function (p) { byId[p.id] = p; byRef[p.ref.toLowerCase()] = p; onHand[p.id] = [0, 0]; });
+    function which(l) { return l.ProductId != null ? byId[l.ProductId] : byRef[String(l.ProductRef || '').trim().toLowerCase()]; }
+    function job(r, rec) { var k = (rec ? 'r' : 'o') + r.Id; if (!seen[k]) { seen[k] = 1; jobs.push({ r: r, rec: rec }); } }
+    function lists(p) {
+      var b = '/Product/' + p.id, q = '?productId=' + p.id;
+      return Promise.all([
+        gridRows(b + '/Receipt/GetIndexData_ProductReceipts' + q),
+        gridRows(b + '/Order/GetIndexData_OpenProductOrders' + q),
+        gridRows(b + '/Order/GetIndexData_CompletedProductOrders' + q),
+        gridRows(b + '/InventoryAdjustment/GetIndexData_ProductInventoryAdjustments' + q)
+      ]).then(function (a) {
+        a[0].forEach(function (r) { job(r, true); });
+        // Credit memos already show up as adjustments, so skip them here.
+        a[1].concat(a[2]).forEach(function (o) { if ((o.SystemOrderTypeName || 'Order') === 'Order') job(o, false); });
+        a[3].forEach(function (r) {
+          // P2 already puts "99 Change Original Qty Received" into the receipt's own amount.
+          if (/^99 /.test(r.AdjustmentReason || '')) return;
+          var tf = /Product Transform - (.+?) To (.+)$/i.exec(r.TransactionLog || '');
+          ev.push({ p: p, ms: whenMs(r.EffectiveOn), kind: 'adj', q: Number(r.Quantity) || 0, w: Number(r.Weight) || 0, title: adjWords(r), reason: r.AdjustmentReason || '',
+            sub: (r.WarehouseName || '') + ' · ' + String(r.WarehouseLocationName || '').trim() + (r.PalletRef ? ' · Pallet ' + r.PalletRef : '') + (r.AdjustedBy ? ' · ' + r.AdjustedBy : ''),
+            other: tf ? (sameRef(tf[1], p.ref) ? tf[2] : tf[1]).trim() : null });
+        });
+      });
+    }
+    function lines(j) {
+      var r = j.r;
+      return gridRows((j.rec ? '/Receipt/' + r.Id + '/ReceiptDetail' : '/Order/' + r.Id + '/OrderDetail') + '/GetIndexData').then(function (ls) {
+        var sum = {};
+        ls.forEach(function (l) {
+          var p = which(l); if (!p) return;
+          var gone = j.rec || l.PickedCompleteDate || /confirmed/i.test(r.SystemOrderStatusName || '');
+          var kind = j.rec ? 'in' : gone ? 'out' : 'wait', k = p.id + kind;
+          var t = sum[k] || (sum[k] = { p: p, kind: kind, q: 0, w: 0 });
+          t.q += Number(j.rec ? l.ReceivedQuantity : l.Quantity) || 0; t.w += Number(j.rec ? l.ReceivedWeight : l.Weight) || 0;
+        });
+        Object.keys(sum).forEach(function (k) {
+          var t = sum[k]; if (!t.q) return;
+          if (j.rec) {
+            t.ms = whenMs(r.DonorInvoiceDate || r.ExpectedDate); t.title = 'Received from ' + (r.ContributorDisp || r.ContributorName || '?');
+            t.sub = 'Receipt ' + String(r.ReferenceCode || '').trim() + (r.IsConfirmed ? '' : ' · not confirmed'); t.url = BASE + '/Receipt/' + r.Id + '/Edit/';
+          } else {
+            t.q = -t.q; t.w = -t.w; t.ms = whenMs(r.PickupDeliveryDate); t.title = 'To ' + (r.AgencyDisp || r.AgencyName || '?');
+            t.sub = 'Order ' + String(r.ReferenceCode || '').trim() + ' · ' + (r.SystemOrderStatusName || '') + (t.kind === 'wait' ? ' · not picked yet, still on hand' : ''); t.url = BASE + '/Order/' + r.Id + '/Edit/';
+          }
+          ev.push(t);
+        });
+      });
+    }
+    return Promise.all([pool(ps, lists), gridRows('/Inventory/GetIndexData_Active')]).then(function (a) {
+      a[1].forEach(function (r) { var p = byRef[String(r.ProductRef || '').trim().toLowerCase()]; if (p) { onHand[p.id][0] += Number(r.Quantity) || 0; onHand[p.id][1] += Number(r.Weight) || 0; } });
+      return pool(jobs, lines, step);
+    }).then(function () {
+      ev.sort(function (x, y) { return (y.ms || 0) - (x.ms || 0); });
+      return { ev: ev, onHand: onHand };
+    });
+  }
+
+  // "eggs" finds Egg and Eggs, but not eggplant or veggies.
+  function wordHit(p, w) {
+    var t = p.label.toLowerCase();
+    if (t.indexOf(w) >= 0) return true;
+    var one = w.replace(/ies$/, 'y').replace(/([^s])s$/, '$1');
+    return one !== w && one.length > 2 && p.name.toLowerCase().split(/[^a-z0-9]+/).indexOf(one) >= 0;
+  }
+  function screenProductHistory() {
+    histShell('Product history', function () {
+      return Promise.all([loadHistProducts(), gridRows('/Inventory/GetIndexData_Active')]).then(function (a) {
+        var have = {};
+        a[1].forEach(function (r) {
+          var k = String(r.ProductRef || '').trim().toLowerCase(), h = have[k] || (have[k] = [0, 0]);
+          h[0] += Number(r.Quantity) || 0; h[1] += Number(r.Weight) || 0;
+        });
+        a[0].forEach(function (p) { p.have = have[p.ref.toLowerCase()] || [0, 0]; });
+        return a[0];
+      });
+    }, function (top, out, list) {
+      var data = null, cur = null, movesOn = false, range;
+      var find = el('input', { type: 'search', placeholder: 'Type or say a product, like eggs', autocomplete: 'off' });
+      top.appendChild(el('div', { 'class': 'p2h-row' }, [find, micFor(find)]));
+      find.addEventListener('input', showList);
+      find.addEventListener('keydown', function (e) {
+        if (e.key !== 'Enter') return;
+        var b = out.querySelector('.p2h-btn, .p2h-card'); if (!cur && b) b.click();
+      });
+      function showList() {
+        histRun++; cur = data = null; out.innerHTML = '';
+        var words = find.value.toLowerCase().split(/\s+/).filter(Boolean);
+        if (!words.length) return;
+        var hits = list.filter(function (p) { return words.every(function (w) { return wordHit(p, w); }); });
+        if (!hits.length) { out.appendChild(el('div', { 'class': 'p2h-warn', text: 'No match. Try fewer letters.' })); return; }
+        // In stock first, then A to Z.
+        hits.sort(function (x, y) { return (y.have[0] > 0) - (x.have[0] > 0) || x.label.localeCompare(y.label); });
+        var lbs = hits.reduce(function (n, p) { return n + p.have[1]; }, 0);
+        out.appendChild(el('div', { 'class': 'p2h-note', text: hits.length + ' product(s), ' + num(lbs) + ' lbs on hand in all. See them all together, or tap one.' }));
+        if (hits.length > 1) out.appendChild(el('button', { type: 'button', 'class': 'p2h-btn', text: 'Show all transactions for these ' + hits.length, onclick: function () { together(hits); } }));
+        more(out, hits, function (p) {
+          return el('button', { type: 'button', 'class': 'p2h-card', style: 'display:block;width:100%;text-align:left;border:0;font:inherit;color:inherit;margin:6px 0;cursor:pointer', onclick: function () { start([p]); } }, [
+            el('div', { style: 'font-weight:600', text: p.label }),
+            el('div', { 'class': 'p2h-note', text: p.have[0] ? 'On hand: ' + amt(p.have[0], p.uom, p.have[1]) : 'None on hand' })
+          ]);
+        });
+      }
+      range = dateRange(top, function () { if (data) draw(); });
+      var kind = el('select', { 'class': 'p2h-sel' }, [['', 'Everything'], ['in', 'Received'], ['out', 'Orders'], ['adj', 'Adjustments']].map(function (k) { return el('option', { value: k[0], text: k[1] }); }));
+      kind.addEventListener('change', function () { if (data) draw(); });
+      top.appendChild(el('label', { text: 'Show' })); top.appendChild(kind);
+      function together(hits) {
+        if (hits.length > 60) { toast('That matches ' + hits.length + ' products. Type a longer word first.'); return; }
+        start(hits);
+      }
+      // cur = the products being shown (one, or every match).
+      function start(ps) {
+        var run = ++histRun; cur = ps; data = null; out.innerHTML = '';
+        var note = el('div', { 'class': 'p2h-note', text: 'Loading history…' });
+        out.appendChild(note);
+        loadProductHistory(ps, function (d, n) { note.textContent = 'Loading ' + d + ' of ' + n + '…'; })
+          .then(function (r) { if (run === histRun) { data = r; draw(); } }, function (e) { if (run === histRun) errBox(out, e); });
+      }
+      function draw() {
+        out.innerHTML = '';
+        out.appendChild(el('button', { 'class': 'p2h-btn small alt', style: 'margin-top:8px', text: '← Back to the list', onclick: showList }));
+        var ev = data.ev.filter(function (e) { return range.has(e.ms); });
+        var one = cur.length === 1 ? cur[0] : null;
+        // Many products can be in cases, units or pounds, so together they are added up in pounds.
+        function total(q, w) { return one ? amt(q, one.uom, w) : num(w) + ' lbs'; }
+        var hand = cur.reduce(function (n, p) { var h = data.onHand[p.id]; return [n[0] + h[0], n[1] + h[1]]; }, [0, 0]);
+        var t = { inn: [0, 0], out: [0, 0], adj: [0, 0], wait: [0, 0] };
+        var isMove = /^(08 |09 |Combine Pallets|Split Pallet)/i, mq = {};
+        ev.forEach(function (e) {
+          var k = t[e.kind === 'in' ? 'inn' : e.kind]; k[0] += e.q; k[1] += e.w;
+          if (isMove.test(e.reason || '')) mq[e.p.id] = (mq[e.p.id] || 0) + e.q;
+        });
+        var card = el('div', { 'class': 'p2h-card' });
+        card.appendChild(el('h2', { text: one ? one.label : '“' + find.value.trim() + '”: ' + cur.length + ' products together' }));
+        function line(a, b, bold) { card.appendChild(el('div', { 'class': 'p2h-line' }, [el('span', { text: a }), el('b', { style: bold ? 'font-size:19px' : '', text: b })])); }
+        line('Received', total(t.inn[0], t.inn[1]));
+        line('Went out on orders', total(-t.out[0], -t.out[1]));
+        line('Adjustments (net)', total(t.adj[0], t.adj[1]));
+        line('On hand now', total(hand[0], hand[1]), true);
+        if (t.wait[0]) card.appendChild(el('div', { 'class': 'p2h-note', text: 'Ordered but not picked yet: ' + total(-t.wait[0], -t.wait[1]) }));
+        if (range.all()) {
+          var calc = {};
+          data.ev.forEach(function (e) { if (e.kind !== 'wait') calc[e.p.id] = (calc[e.p.id] || 0) + e.q; });
+          var off = cur.filter(function (p) { return Math.abs((calc[p.id] || 0) - data.onHand[p.id][0]) >= 0.5; });
+          card.appendChild(el('div', { 'class': off.length ? 'p2h-warn' : 'p2h-ok', text: !off.length ? (one ? 'It adds up to what P2 has on hand.' : 'Every product adds up to what P2 has on hand.') :
+            'It doesn’t add up. ' + off.map(function (p) { return p.ref + ': the history says ' + num(calc[p.id]) + ', but P2 has ' + num(data.onHand[p.id][0]) + '.'; }).join(' ') }));
+        }
+        out.appendChild(card);
+        // Links to the products this one was turned into or made from (cases and units).
+        if (one) {
+        var others = {}; data.ev.forEach(function (e) { if (e.other) others[e.other.toLowerCase()] = 1; });
+        others[(/\.u$/i.test(one.ref) ? one.ref.replace(/\.u$/i, '') : one.ref + '.u').toLowerCase()] = 1;
+        list.forEach(function (p) {
+          if (p.id !== one.id && others[p.ref.toLowerCase()]) out.appendChild(el('button', { 'class': 'p2h-btn small alt', style: 'margin:0 6px 8px 0', text: 'See ' + p.ref + ' too', onclick: function () { start([p]); } }));
+        });
+        }
+        var moves = ev.filter(function (e) { return isMove.test(e.reason || ''); });
+        // Only hide moves when they cancel out, so nothing that changes the total is ever hidden.
+        var canHide = moves.length && Object.keys(mq).every(function (k) { return Math.abs(mq[k]) < 0.05; });
+        var rows = ev.filter(function (e) {
+          if (canHide && !movesOn && isMove.test(e.reason || '')) return false;
+          return !kind.value || e.kind === kind.value || (kind.value === 'out' && e.kind === 'wait');
+        });
+        if (canHide && (!kind.value || kind.value === 'adj')) out.appendChild(el('button', { 'class': 'p2h-btn small alt', style: 'display:block;margin:4px 0 8px', text: (movesOn ? 'Hide ' : 'Show ') + moves.length + ' warehouse and pallet moves', onclick: function () { movesOn = !movesOn; draw(); } }));
+        out.appendChild(el('div', { 'class': 'p2h-note', text: 'Newest first. Receipts use the Donor Invoice Date, orders the pickup date, adjustments the day they were entered.' }));
+        if (!rows.length) { out.appendChild(el('div', { 'class': 'p2h-warn', text: 'Nothing found for these dates.' })); return; }
+        more(out, rows, function (e) {
+          var color = e.kind === 'wait' ? '#777' : e.q < 0 ? '#b3261e' : '#2f6b12';
+          return el('div', { 'class': 'p2h-card', style: 'margin:6px 0' }, [
+            el('div', { style: 'display:flex;justify-content:space-between;gap:8px' }, [el('span', { 'class': 'p2h-note', text: histDay(e.ms) }), el('b', { style: 'color:' + color + ';text-align:right', text: (e.q > 0 ? '+' : '') + amt(e.q, e.p.uom, e.w) })]),
+            one ? null : el('div', { style: 'color:#3f7d1c;font-weight:600', text: e.p.label }),
+            el('div', { style: 'font-weight:600', text: e.title }),
+            el('div', { 'class': 'p2h-note', text: e.sub }),
+            e.url ? openBtn(e.url) : null
+          ]);
+        });
+      }
+    });
+  }
+  function histDay(ms) { return isNaN(ms) ? 'No date' : p2When('/Date(' + ms + ')/'); }
+  // Show 40 at a time so the phone stays quick.
+  function more(out, rows, make) {
+    var box = el('div'), n = 0, btn = el('button', { 'class': 'p2h-btn alt', onclick: add });
+    out.appendChild(box); out.appendChild(btn);
+    function add() {
+      rows.slice(n, n + 40).forEach(function (r) { box.appendChild(make(r)); });
+      n += 40;
+      if (n >= rows.length) btn.style.display = 'none'; else btn.textContent = 'Show more (' + (rows.length - n) + ' left)';
+    }
+    add();
+  }
+
+  // ----- Agency history -----
+  var ORDER_TYPES = [['warehouse', 'Warehouse orders'], ['rescue', 'Food rescue'], ['pickup', 'Agency pickups'], ['store', 'Other store pickups'],
+    ['mobile', 'Mobile pantry'], ['alloc', 'Allocations'], ['memo', 'Other credit memos']];
+  function typeName(k) { return ORDER_TYPES.filter(function (t) { return t[0] === k; })[0][1]; }
+  function orderType(o) {
+    var ref = String(o.ReferenceCode || '').trim(), from = o.EntryOrigin || '';
+    if (/FoodRescue/i.test(from) || /^FOODRESC/i.test(ref)) return 'rescue';
+    if (/AgencyPickup/i.test(from) || /^AGPCKUP/i.test(ref)) return 'pickup';
+    if (/^RetailPickup/i.test(from) || o.RetailPickup) return 'store';
+    if (/MobilePantry/i.test(from)) return 'mobile';
+    if (/Allocation/i.test(from)) return 'alloc';
+    return 'warehouse';
+  }
+  // A credit memo goes with the order it takes back (P2 names that order in the memo's inventory adjustment), so hiding pickups hides their memos too.
+  function setTypes(list, adjs) {
+    var byNo = {};
+    list.forEach(function (o) {
+      if (o.SystemOrderTypeName === 'CreditMemo') return;
+      o._type = orderType(o); byNo[String(o.ReferenceCode || '').trim()] = o._type;
+    });
+    var memoFor = {};
+    adjs.forEach(function (r) { var m = /Credit Memo (\S+) for Order (\S+)/i.exec(r.Comment || ''); if (m) memoFor[m[1]] = m[2]; });
+    list.forEach(function (o) {
+      if (o.SystemOrderTypeName !== 'CreditMemo') return;
+      var src = memoFor[String(o.ReferenceCode || '').trim()];
+      o._type = src ? byNo[src] || orderType({ ReferenceCode: src, RetailPickup: o.RetailPickup }) : 'memo';
+    });
+  }
+  function screenAgencyHistory() {
+    histShell('Agency history', function () {
+      return gridRows('/Agency/GetIndexData_Active').then(toPeople).then(function (l) { return l.sort(function (x, y) { return x.label.localeCompare(y.label); }); });
+    }, function (top, out, list) {
+      var cur = null, orders = null, lines = {}, range;
+      top.appendChild(picker('Agency name or reference', function () { return list; }, function (a) { if (a) start(a); }, true));
+      range = dateRange(top, function () { if (orders) show(); });
+      // Drop-down with a checkbox for each kind of order. Choices stay put when the agency or dates change.
+      var hide = {}, sum = el('summary', { 'class': 'p2h-sel', style: 'cursor:pointer;padding:10px;border:1px solid #b9c4b5;border-radius:8px;background:#fff' }), checks = el('div', { style: 'padding:6px 4px' });
+      top.appendChild(el('label', { text: 'Types to include' }));
+      top.appendChild(el('details', {}, [sum, checks]));
+      function drawTypes(rows) {
+        var n = {}; (rows || []).forEach(function (o) { n[o._type] = (n[o._type] || 0) + 1; });
+        var on = ORDER_TYPES.filter(function (t) { return !hide[t[0]]; });
+        sum.textContent = on.length === ORDER_TYPES.length ? 'All types' : on.length ? on.map(function (t) { return t[1]; }).join(', ') : 'None picked';
+        checks.innerHTML = '';
+        ORDER_TYPES.forEach(function (t) {
+          var c = el('input', { type: 'checkbox', style: 'width:22px;height:22px;flex:none;margin:0' });
+          c.checked = !hide[t[0]];
+          c.addEventListener('change', function () { hide[t[0]] = !c.checked; changed(); });
+          checks.appendChild(el('label', { style: 'display:flex;align-items:center;gap:10px;font-weight:400;margin:0;padding:7px 0;cursor:pointer' }, [c, el('span', { text: t[1] + (rows ? ' (' + (n[t[0]] || 0) + ')' : '') })]));
+        });
+        checks.appendChild(el('div', { 'class': 'p2h-row', style: 'flex-wrap:wrap;margin-top:6px' }, [
+          el('button', { type: 'button', 'class': 'p2h-btn small alt', text: 'Warehouse only', onclick: function () { ORDER_TYPES.forEach(function (t) { hide[t[0]] = t[0] !== 'warehouse'; }); changed(); } }),
+          el('button', { type: 'button', 'class': 'p2h-btn small alt', text: 'Pick all', onclick: function () { hide = {}; changed(); } })
+        ]));
+      }
+      function changed() { if (orders) show(); else drawTypes(null); }
+      drawTypes(null);
+      function start(a) {
+        var run = ++histRun; cur = a; orders = null; lines = {}; out.innerHTML = '';
+        out.appendChild(el('div', { 'class': 'p2h-note', text: 'Loading orders…' }));
+        var b = '/Agency/' + a.id;
+        Promise.all(['/Order/GetIndexData_OpenOrders', '/Order/GetIndexData_CompletedOrders', '/CreditMemo/GetIndexData_OpenCreditMemoViews', '/CreditMemo/GetIndexData_CompleteCreditMemoViews'].map(function (u) { return gridRows(b + u); })
+          .concat(gridRows('/InventoryAdjustment/GetIndexData_Active').catch(function () { return []; }))).then(function (r) {
+          if (run !== histRun) return;
+          var seen = {};
+          orders = r[0].concat(r[1], r[2], r[3]).filter(function (o) { if (seen[o.Id]) return false; seen[o.Id] = 1; return true; })
+            .sort(function (x, y) { return (whenMs(y.PickupDeliveryDate) || 0) - (whenMs(x.PickupDeliveryDate) || 0); });
+          setTypes(orders, r[4]);
+          show();
+        }).catch(function (e) { if (run === histRun) errBox(out, e); });
+      }
+      function show() {
+        var run = ++histRun, inDates = orders.filter(function (o) { return range.has(whenMs(o.PickupDeliveryDate)); });
+        drawTypes(inDates);
+        var rows = inDates.filter(function (o) { return !hide[o._type]; }), hidden = inDates.length - rows.length;
+        out.innerHTML = '';
+        if (!rows.length) { out.appendChild(el('div', { 'class': 'p2h-warn', text: hidden ? 'Nothing of the types you picked. ' + hidden + ' other(s) are hidden.' : 'No orders found for these dates.' })); return; }
+        var note = el('div', { 'class': 'p2h-note', text: 'Loading ' + rows.length + ' orders…' });
+        out.appendChild(note);
+        pool(rows.filter(function (o) { return !lines[o.Id]; }), function (o) {
+          if (run !== histRun) return Promise.resolve();
+          return gridRows('/Order/' + o.Id + '/OrderDetail/GetIndexData').then(function (l) { lines[o.Id] = l; });
+        }, function (d, n) { note.textContent = 'Loading ' + d + ' of ' + n + ' orders…'; })
+          .then(function () { if (run === histRun) draw(rows, hidden); }, function (e) { if (run === histRun) errBox(out, e); });
+      }
+      function status(o) { return (o.SystemOrderTypeName === 'CreditMemo' ? 'Credit memo · ' : '') + (o.SystemOrderStatusName || ''); }
+      function draw(rows, hidden) {
+        out.innerHTML = '';
+        var prod = {}, order = 0, memo = 0, open = 0, lbs = 0, openLbs = 0;
+        rows.forEach(function (o) {
+          var done = /confirmed/i.test(o.SystemOrderStatusName || '');
+          if (o.SystemOrderTypeName === 'CreditMemo') memo++; else { order++; if (!done) open++; }
+          lines[o.Id].forEach(function (l) {
+            var k = l.ProductRef || '?', w = Number(l.Weight) || 0;
+            lbs += w; if (!done) openLbs += w;
+            if (!prod[k]) prod[k] = { name: l.ProductName || k, ref: k, q: 0, w: 0 };
+            prod[k].q += Number(l.Quantity) || 0; prod[k].w += w;
+          });
+        });
+        var card = el('div', { 'class': 'p2h-card' });
+        card.appendChild(el('h2', { text: cur.label }));
+        card.appendChild(el('div', { 'class': 'p2h-line' }, [el('span', { text: 'Orders' }), el('b', { text: String(order) })]));
+        if (memo) card.appendChild(el('div', { 'class': 'p2h-line' }, [el('span', { text: 'Credit memos (taken off the total)' }), el('b', { text: String(memo) })]));
+        card.appendChild(el('div', { 'class': 'p2h-line' }, [el('span', { text: 'Total weight' }), el('b', { style: 'font-size:19px', text: num(lbs) + ' lbs' })]));
+        if (open) card.appendChild(el('div', { 'class': 'p2h-note', text: 'This includes ' + open + ' order(s) not confirmed yet (' + num(openLbs) + ' lbs).' }));
+        if (hidden) card.appendChild(el('div', { 'class': 'p2h-warn', text: hidden + ' hidden by type, not counted here.' }));
+        out.appendChild(card);
+        var pc = el('div', { 'class': 'p2h-card' });
+        pc.appendChild(el('h2', { text: 'What they got' }));
+        Object.keys(prod).map(function (k) { return prod[k]; }).sort(function (x, y) { return y.w - x.w; }).forEach(function (p) {
+          pc.appendChild(el('div', { 'class': 'p2h-line' }, [el('span', { text: '(' + p.ref + ') ' + p.name }), el('b', { style: 'text-align:right', text: amt(p.q, '', p.w) })]));
+        });
+        out.appendChild(pc);
+        out.appendChild(el('div', { 'class': 'p2h-note', text: 'Orders, newest first, by pickup date. Tap one to see what was on it.' }));
+        more(out, rows, function (o) {
+          var det = el('div', { style: 'display:none' }), w = 0;
+          lines[o.Id].forEach(function (l) {
+            w += Number(l.Weight) || 0;
+            det.appendChild(el('div', { 'class': 'p2h-line' }, [el('span', { text: '(' + l.ProductRef + ') ' + (l.ProductName || '') }), el('b', { style: 'text-align:right', text: amt(Number(l.Quantity) || 0, '', Number(l.Weight) || 0) })]));
+          });
+          if (!lines[o.Id].length) det.appendChild(el('div', { 'class': 'p2h-note', text: 'Nothing on this order.' }));
+          det.appendChild(openBtn(BASE + '/' + (o.SystemOrderTypeName === 'CreditMemo' ? 'CreditMemo' : 'Order') + '/' + o.Id + '/Edit/'));
+          return el('div', { 'class': 'p2h-card', style: 'margin:6px 0' }, [
+            el('div', { style: 'cursor:pointer', role: 'button', tabindex: '0', onkeydown: function (e) { if (e.key === 'Enter') this.click(); }, onclick: function () { det.style.display = det.style.display === 'none' ? '' : 'none'; } }, [
+              el('div', { style: 'display:flex;justify-content:space-between;gap:8px' }, [el('span', { 'class': 'p2h-note', text: histDay(whenMs(o.PickupDeliveryDate)) }), el('b', { text: num(w) + ' lbs' })]),
+              el('div', { style: 'font-weight:600', text: String(o.ReferenceCode || '').trim() + ' ▾' }),
+              el('div', { 'class': 'p2h-note', text: typeName(o._type) + ' · ' + status(o) + ' · ' + lines[o.Id].length + ' product(s)' })
+            ]), det]);
+        });
+      }
+    });
   }
 
   // ---------- Duplicate check before making a pre-receipt ----------
