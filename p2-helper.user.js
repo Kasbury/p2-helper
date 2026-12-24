@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         P2 Helper (beta)
 // @namespace    p2-helper
-// @version      2.0
+// @version      2.1
 // @description  Simple phone form for vendor pre-receipts in P2. Never confirms anything.
 // @match        https://foodforpeople.primarius.app/primarius/*
 // @grant        none
@@ -375,7 +375,7 @@ window.P2H_LAUNCHER = true;
   document.body.appendChild(root);
 
   // Logo: each site/phone adds its own. Saved on this device only (no logo is in the public code).
-  var P2H_VERSION = '2.0';
+  var P2H_VERSION = '2.1';
   var LOGO_KEY = 'p2h_logo';
   function getLogo() { try { return localStorage.getItem(LOGO_KEY) || ''; } catch (e) { return ''; } }
   function saveLogoFrom(src) {
@@ -1772,10 +1772,10 @@ window.P2H_LAUNCHER = true;
           var t = sum[k]; if (!t.q) return;
           if (j.rec) {
             t.ms = whenMs(r.DonorInvoiceDate || r.ExpectedDate); t.title = 'Received from ' + (r.ContributorDisp || r.ContributorName || '?');
-            t.sub = 'Receipt ' + String(r.ReferenceCode || '').trim() + (r.IsConfirmed ? '' : ' · not confirmed'); t.url = BASE + '/Receipt/' + r.Id + '/Edit/';
+            t.doc = 'Receipt '; t.no = String(r.ReferenceCode || '').trim(); t.sub = (r.IsConfirmed ? '' : ' · not confirmed'); t.url = BASE + '/Receipt/' + r.Id + '/Edit/';
           } else {
             t.q = -t.q; t.w = -t.w; t.ms = whenMs(r.PickupDeliveryDate); t.title = 'To ' + (r.AgencyDisp || r.AgencyName || '?');
-            t.sub = 'Order ' + String(r.ReferenceCode || '').trim() + ' · ' + (r.SystemOrderStatusName || '') + (t.kind === 'wait' ? ' · not picked yet, still on hand' : ''); t.url = BASE + '/Order/' + r.Id + '/Edit/';
+            t.doc = 'Order '; t.no = String(r.ReferenceCode || '').trim(); t.sub = ' · ' + (r.SystemOrderStatusName || '') + (t.kind === 'wait' ? ' · not picked yet, still on hand' : ''); t.url = BASE + '/Order/' + r.Id + '/Edit/';
           }
           ev.push(t);
         });
@@ -1914,7 +1914,7 @@ window.P2H_LAUNCHER = true;
             el('div', { style: 'display:flex;justify-content:space-between;gap:8px' }, [el('span', { 'class': 'p2h-note', text: histDay(e.ms) }), el('b', { style: 'color:' + color + ';text-align:right', text: (e.q > 0 ? '+' : '') + amt(e.q, e.p.uom, e.w) })]),
             one ? null : el('div', { style: 'color:#3f7d1c;font-weight:600', text: e.p.label }),
             el('div', { style: 'font-weight:600', text: e.title }),
-            el('div', { 'class': 'p2h-note', text: e.sub }),
+            el('div', { 'class': 'p2h-note' }, e.url ? [e.doc, el('a', { href: (DEMO ? P2_SITE : '') + e.url, style: 'color:#3f7d1c', text: e.no }), e.sub] : [e.sub]),
             e.url ? openBtn(e.url) : null
           ]);
         });
