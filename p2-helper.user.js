@@ -1906,7 +1906,7 @@ window.P2H_LAUNCHER = true;
           return !kind.value || e.kind === kind.value || (kind.value === 'out' && e.kind === 'wait');
         });
         if (canHide && (!kind.value || kind.value === 'adj')) out.appendChild(el('button', { 'class': 'p2h-btn small alt', style: 'display:block;margin:4px 0 8px', text: (movesOn ? 'Hide ' : 'Show ') + moves.length + ' warehouse and pallet moves', onclick: function () { movesOn = !movesOn; draw(); } }));
-        out.appendChild(el('div', { 'class': 'p2h-note', text: 'Oldest first. Receipts use the Donor Invoice Date, orders the pickup date, adjustments the day they were entered.' }));
+        out.appendChild(el('div', { 'class': 'p2h-note', text: 'Oldest first. Receipts use the Donor Invoice Date, orders the pickup date, adjustments the Effective On date.' }));
         if (!rows.length) { out.appendChild(el('div', { 'class': 'p2h-warn', text: range.all() ? 'Nothing found.' : 'Nothing found for these dates. Tap “All dates” to see older ones.' })); return; }
         more(out, rows, function (e) {
           var color = e.kind === 'wait' ? '#777' : e.q < 0 ? '#b3261e' : '#2f6b12';
